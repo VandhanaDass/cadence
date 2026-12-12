@@ -1,0 +1,264 @@
+import { getSupabaseClient } from '@/lib/supabase';
+import type {
+  AppNotification,
+  ChatMessage,
+  RoomDedication,
+} from '@/types';
+
+export const REACTION_PRESETS = [
+  { emoji: '❤️', label: 'Love' },
+  { emoji: '😂', label: 'Laugh' },
+  { emoji: '🔥', label: 'Fire' },
+  { emoji: '👏', label: 'Clap' },
+  { emoji: '🎵', label: 'Music' },
+  { emoji: '👍', label: 'Like' },
+] as const;
+
+export async function fetchRoomMessages(roomId: string): Promise<ChatMessage[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data: rows, error } = await supabase
+    .from('messages')
+    .select('id, room_id, user_id, content, message_type, created_at')
+    .eq('room_id', roomId)
+    .order('created_at', { ascending: true })
+    .limit(100);
+
+  if (error) throw new Error(error.message);
+  if (!rows || rows.length === 0) return [];
+
+  const userIds = Array.from(new Set(rows.map((r) => String(r.user_id))));
+  const { data: profiles } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, avatar_url')
+    .in('id', userIds);
+
+  const profileMap = new Map<
+    string,
+    { displayName: string; username: string; avatarUrl: string | null }
+  >();
+  for (const p of profiles ?? []) {
+    const rec = p as Record<string, unknown>;
+    profileMap.set(String(rec.id), {
+      displayName: String(rec.display_name ?? rec.username ?? 'Listener'),
+      username: String(rec.username ?? 'listener'),
+      avatarUrl: rec.avatar_url ? String(rec.avatar_url) : null,
+    });
+  }
+
+  return rows.map((row) => {
+    const rec = row as Record<string, unknown>;
+    const uid = String(rec.user_id);
+    const prof = profileMap.get(uid);
+    return {
+      id: String(rec.id),
+      roomId: String(rec.room_id),
+      userId: uid,
+      senderName: prof?.displayName ?? 'Listener',
+      senderUsername: prof?.username ?? 'listener',
+      avatarUrl: prof?.avatarUrl ?? null,
+      content: String(rec.content),
+      type: (rec.message_type as 'message' | 'system') ?? 'message',
+      createdAt: String(rec.created_at),
+    };
+  });
+}
+
+export async function sendRoomMessageRpc(roomId: string, content: string): Promise<ChatMessage> {
+  const trimmed = content.trim();
+  if (!trimmed) throw new Error('Message cannot be empty.');
+  if (trimmed.length > 1000) throw new Error('Message cannot exceed 1000 characters.');
+
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const user = userRes?.user;
+  if (!user) throw new Error('Please log in to send messages.');
+
+  const { data, error } = await supabase
+    .from('messages')
+    .insert({
+      room_id: roomId,
+      user_id: user.id,
+      content: trimmed,
+      message_type: 'message',
+    })
+    .select('id, room_id, user_id, content, message_type, created_at')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not send message.');
+  }
+
+  return {
+    id: String(data.id),
+    roomId: String(data.room_id),
+    userId: user.id,
+    senderName:
+      (user.user_metadata?.display_name as string | undefined) ||
+      user.email?.split('@')[0] ||
+      'You',
+    senderUsername: user.email?.split('@')[0] || 'you',
+    avatarUrl: null,
+    content: String(data.content),
+    type: 'message',
+    createdAt: String(data.created_at),
+  };
+}
+
+export async function persistRoomReaction(
+  roomId: string,
+  emoji: string,
+  trackId?: string | null
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const user = userRes?.user;
+  if (!user) throw new Error('Please log in to react.');
+
+  const { error } = await supabase.from('reactions').insert({
+    room_id: roomId,
+    user_id: user.id,
+    track_id: trackId ?? null,
+    emoji,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchRoomDedications(roomId: string): Promise<RoomDedication[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data: rows, error } = await supabase
+    .from('dedications')
+    .select('id, room_id, from_user_id, to_user_id, track_id, note, created_at, tracks(title, artist_name)')
+    .eq('room_id', roomId)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  if (error || !rows || rows.length === 0) return [];
+
+  const userIds = Array.from(
+    new Set(
+      rows
+        .flatMap((r) => [r.from_user_id, r.to_user_id])
+        .filter((v): v is string => Boolean(v))
+    )
+  );
+
+  const { data: profiles } =
+    userIds.length > 0
+      ? await supabase.from('profiles').select('id, display_name, username').in('id', userIds)
+      : { data: [] as Record<string, unknown>[] };
+
+  const nameMap = new Map<string, string>();
+  for (const p of profiles ?? []) {
+    const rec = p as Record<string, unknown>;
+    nameMap.set(String(rec.id), String(rec.display_name ?? rec.username ?? 'Listener'));
+  }
+
+  return rows.map((row) => {
+    const rec = row as Record<string, unknown>;
+    const tr = (rec.tracks as Record<string, unknown> | null) ?? {};
+    const fromId = String(rec.from_user_id);
+    const toId = rec.to_user_id ? String(rec.to_user_id) : null;
+    return {
+      id: String(rec.id),
+      roomId: String(rec.room_id),
+      fromUserId: fromId,
+      fromName: nameMap.get(fromId) ?? 'Listener',
+      toUserId: toId,
+      toName: toId ? nameMap.get(toId) ?? 'Room Member' : 'Everyone',
+      trackId: String(rec.track_id),
+      trackTitle: String(tr.title ?? 'Track'),
+      trackArtist: String(tr.artist_name ?? 'Artist'),
+      note: String(rec.note ?? ''),
+      createdAt: String(rec.created_at),
+    };
+  });
+}
+
+export async function sendRoomDedicationRpc(
+  roomId: string,
+  toUserId: string | null,
+  trackId: string,
+  note: string
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const user = userRes?.user;
+  if (!user) throw new Error('Please log in to send dedications.');
+
+  const trimmedNote = note.trim();
+  if (trimmedNote.length > 300) {
+    throw new Error('Dedication message cannot exceed 300 characters.');
+  }
+
+  const { error } = await supabase.from('dedications').insert({
+    room_id: roomId,
+    from_user_id: user.id,
+    to_user_id: toUserId,
+    track_id: trackId,
+    note: trimmedNote,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchNotifications(): Promise<AppNotification[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const user = userRes?.user;
+  if (!user) return [];
+
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('id, user_id, type, title, body, metadata, is_read, created_at')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error || !data) return [];
+
+  return data.map((row) => {
+    const rec = row as Record<string, unknown>;
+    const meta = (rec.metadata as Record<string, unknown> | null) ?? {};
+    return {
+      id: String(rec.id),
+      userId: String(rec.user_id),
+      type: String(rec.type),
+      title: String(rec.title),
+      body: String(rec.body ?? ''),
+      isRead: Boolean(rec.is_read),
+      createdAt: String(rec.created_at),
+      roomId: meta.room_id ? String(meta.room_id) : null,
+    };
+  });
+}
+
+export async function markNotificationReadRpc(id: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+}
+
+export async function markAllNotificationsReadRpc(): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes?.user) return;
+  await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('user_id', userRes.user.id)
+    .eq('is_read', false);
+}

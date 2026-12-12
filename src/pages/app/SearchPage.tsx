@@ -1,0 +1,144 @@
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Search as SearchIcon } from 'lucide-react';
+import { Badge } from '@/components/common/Badge';
+import { PlaylistCard } from '@/components/ui/PlaylistCard';
+import { RoomCard } from '@/components/ui/RoomCard';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { EmptyState } from '@/components/ui/StateViews';
+import { TrackCard } from '@/components/ui/TrackCard';
+import { useLibrary } from '@/context/LibraryContext';
+import { usePlayer } from '@/context/PlayerContext';
+import { SAMPLE_ROOMS } from '@/data/mockUiData';
+
+export function SearchPage() {
+  const [searchParams] = useSearchParams();
+  const { catalog, playTrack } = usePlayer();
+  const { playlists } = useLibrary();
+
+  const [query, setQuery] = useState(searchParams.get('q') ?? '');
+  const q = query.trim().toLowerCase();
+
+  const matchingTracks = useMemo(
+    () =>
+      catalog.filter(
+        (t) =>
+          !q ||
+          t.title.toLowerCase().includes(q) ||
+          t.artist.toLowerCase().includes(q) ||
+          t.genre.toLowerCase().includes(q)
+      ),
+    [catalog, q]
+  );
+
+  const matchingRooms = useMemo(
+    () =>
+      SAMPLE_ROOMS.filter(
+        (r) =>
+          !q ||
+          r.name.toLowerCase().includes(q) ||
+          r.inviteCode.toLowerCase().includes(q) ||
+          r.genre.toLowerCase().includes(q)
+      ),
+    [q]
+  );
+
+  const matchingPlaylists = useMemo(
+    () =>
+      playlists.filter(
+        (p) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
+      ),
+    [playlists, q]
+  );
+
+  const hasResults =
+    matchingTracks.length > 0 || matchingRooms.length > 0 || matchingPlaylists.length > 0;
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-8">
+      <div>
+        <Badge variant="violet">Unified Search</Badge>
+        <h1 className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
+          Search music, playlists &amp; rooms
+        </h1>
+      </div>
+
+      <div className="relative">
+        <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Type a track name, artist, genre, or room invite code (e.g. SYN-4821)..."
+          aria-label="Unified search"
+          className="h-12 w-full rounded-2xl border border-white/10 bg-[#0b1022] pl-11 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none"
+        />
+      </div>
+
+      {!hasResults ? (
+        <EmptyState
+          icon={SearchIcon}
+          title={`No results for "${query}"`}
+          description="Check spelling or try searching for Lo-Fi, Synthwave, or SYN-4821."
+          actionLabel="Clear Search"
+          onAction={() => setQuery('')}
+        />
+      ) : (
+        <div className="space-y-10">
+          {matchingTracks.length > 0 && (
+            <section className="space-y-4">
+              <SectionHeader title={`Tracks (${matchingTracks.length})`} />
+              <div className="grid gap-3 md:grid-cols-2">
+                {matchingTracks.map((track) => (
+                  <TrackCard key={track.id} track={track} variant="row" />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {matchingRooms.length > 0 && (
+            <section className="space-y-4">
+              <SectionHeader title={`Listening Rooms (${matchingRooms.length})`} />
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {matchingRooms.map((room) => (
+                  <RoomCard key={room.id} room={room} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {matchingPlaylists.length > 0 && (
+            <section className="space-y-4">
+              <SectionHeader title={`Playlists (${matchingPlaylists.length})`} />
+              <div className="grid gap-5 md:grid-cols-3">
+                {matchingPlaylists.map((pl) => {
+                  const tracks = pl.trackIds
+                    .map((id) => catalog.find((t) => t.id === id))
+                    .filter((t): t is NonNullable<typeof t> => Boolean(t));
+                  return (
+                    <PlaylistCard
+                      key={pl.id}
+                      playlist={{
+                        id: pl.id,
+                        name: pl.name,
+                        description: pl.description,
+                        trackCount: pl.trackIds.length,
+                        isPublic: pl.isPublic,
+                        gradientFrom: pl.gradientFrom,
+                        gradientTo: pl.gradientTo,
+                        coverUrl: pl.coverUrl,
+                        creatorName: pl.creatorName,
+                      }}
+                      to={`/playlists/${pl.id}`}
+                      onPlay={tracks.length > 0 ? () => playTrack(tracks[0], tracks) : undefined}
+                    />
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
