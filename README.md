@@ -127,9 +127,10 @@ npm run test:e2e   # Playwright end-to-end tests
 
 ## Deploying to Vercel & Live Preview
 
+- **Verified GitHub Repository:** https://github.com/VandhanaDass/cadence (`main` branch)
 - **Current Production Deployment:** https://cadence-chi-cyan.vercel.app (configured in **Demo Mode** until Supabase environment variables are added)
 
-1. Connect this project to a GitHub repository (`git init` -> `git remote add origin <repo-url>` -> `git push -u origin main`) or deploy directly via Vercel CLI (`npx vercel --prod`).
+1. Push updates to GitHub (`git push origin main`) or deploy directly via Vercel CLI (`npx vercel --prod`).
 2. Import or link the project in **Vercel** (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`).
 3. Add Environment Variables in Vercel Project Settings:
    - `VITE_SUPABASE_URL`
