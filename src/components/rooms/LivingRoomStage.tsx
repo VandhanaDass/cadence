@@ -166,10 +166,10 @@ export function LivingRoomStage({
           {visibleReactions.map((r) => (
             <div
               key={r.id}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 py-1 text-xs text-white shadow-lg backdrop-blur-md"
+              className="animate-reaction-bounce inline-flex items-center gap-1.5 rounded-full border border-pink-300/35 bg-black/55 px-3 py-1 text-xs text-white shadow-lg shadow-pink-500/15 backdrop-blur-md"
             >
               <span className="text-sm">{r.emoji}</span>
-              <span className="font-medium text-slate-200">{r.senderName}</span>
+              <span className="font-medium text-pink-100">{r.senderName}</span>
             </div>
           ))}
         </div>

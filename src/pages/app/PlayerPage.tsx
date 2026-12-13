@@ -166,12 +166,23 @@ export function PlayerPage() {
                   src={currentTrack.artworkUrl}
                   label={currentTrack.title}
                   size="xl"
+                  spinning={isPlaying && currentTrack.provider !== 'youtube'}
                   className="shadow-2xl"
                 />
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
                   <Badge variant="slate">{currentTrack.genre}</Badge>
                   <Badge variant="cyan">{currentTrack.sourceNote}</Badge>
+                  {currentTrack.provider === 'youtube' && currentTrack.youtubeUrl && (
+                    <a
+                      href={currentTrack.youtubeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] px-3 py-1 text-xs font-semibold text-[var(--cadence-accent-cyan)] hover:bg-[var(--cadence-surface-hover)]"
+                    >
+                      Open on YouTube
+                    </a>
+                  )}
                 </div>
 
                 <div className="mt-4 flex items-center justify-center gap-3">
@@ -179,7 +190,13 @@ export function PlayerPage() {
                     {currentTrack.title}
                   </h2>
                   <IconButton
-                    icon={<Heart className={`h-4 w-4 ${liked ? 'fill-current text-pink-500' : ''}`} />}
+                    icon={
+                      <Heart
+                        className={`h-4 w-4 transition-transform ${
+                          liked ? 'animate-pop-heart fill-current text-pink-500' : ''
+                        }`}
+                      />
+                    }
                     label={liked ? `Remove ${currentTrack.title} from favourites` : `Add ${currentTrack.title} to favourites`}
                     aria-pressed={liked}
                     variant="secondary"
@@ -209,14 +226,20 @@ export function PlayerPage() {
                   )}
                 </div>
 
-                {/* Web Audio Visualizer */}
-                <AudioVisualizer
-                  isPlaying={isPlaying}
-                  gradientFrom={currentTrack.gradientFrom}
-                  gradientTo={currentTrack.gradientTo}
-                  error={error}
-                  className="mt-5"
-                />
+                {/* Web Audio Visualizer for HTML5 Audio; honest note for YouTube IFrame */}
+                {currentTrack.provider === 'youtube' ? (
+                  <div className="mt-5 w-full rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-elevated)] px-4 py-3 text-xs text-[var(--cadence-text-secondary)]">
+                    Video is streaming visibly in the floating YouTube player dock with official YouTube branding and controls.
+                  </div>
+                ) : (
+                  <AudioVisualizer
+                    isPlaying={isPlaying}
+                    gradientFrom={currentTrack.gradientFrom}
+                    gradientTo={currentTrack.gradientTo}
+                    error={error}
+                    className="mt-5"
+                  />
+                )}
 
                 {/* Seekable Progress Bar */}
                 <div className="mt-6 w-full space-y-2">

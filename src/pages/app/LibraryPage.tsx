@@ -224,7 +224,7 @@ export function LibraryPage() {
     <PageTransition className="mx-auto max-w-6xl space-y-8">
       <section className="cadence-surface relative overflow-hidden rounded-[2rem] p-6 shadow-[var(--cadence-shadow-card)] sm:p-8">
         <div
-          className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-violet-500/20 blur-3xl"
+          className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-pink-500/20 blur-3xl"
           aria-hidden="true"
         />
         <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">

@@ -16,8 +16,10 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { AnimatedMusicBackdrop } from '@/components/common/AnimatedMusicBackdrop';
 import { Badge } from '@/components/common/Badge';
 import { LinkButton } from '@/components/common/Button';
+import { MusicIllustration } from '@/components/common/MusicIllustration';
 import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { ArtistCard, GenrePillCard } from '@/components/ui/ArtistCard';
 import { PlaylistCard } from '@/components/ui/PlaylistCard';
@@ -119,58 +121,54 @@ export function HomePage() {
   return (
     <PageTransition className="mx-auto max-w-7xl space-y-10">
       {/* A. Personalized Hero & Primary Actions */}
-      <section className="glass-panel relative overflow-hidden rounded-3xl p-6 sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-violet-600/20 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-20 left-1/3 h-56 w-56 rounded-full bg-sky-500/15 blur-3xl"
-        />
+      <section className="glass-panel relative overflow-hidden rounded-3xl">
+        <AnimatedMusicBackdrop enableCursorGlow className="p-6 sm:p-8">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-5">
+              <MusicIllustration variant="discover" className="hidden md:block" />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="violet">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Cadence &mdash; Listen. Watch. Connect.
+                  </Badge>
+                  {data && (
+                    <SourceBadge
+                      source={data.profile.source}
+                      demoLabel={authStatus === 'unconfigured' ? 'Demo Mode' : 'Sample Preview'}
+                    />
+                  )}
+                </div>
 
-        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="violet">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                Cadence &mdash; Listen. Watch. Connect.
-              </Badge>
-              {data && (
-                <SourceBadge
-                  source={data.profile.source}
-                  demoLabel={authStatus === 'unconfigured' ? 'Demo Mode' : 'Sample Preview'}
-                />
-              )}
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-[var(--cadence-accent-primary)]">
+                  {greetingPrefix}
+                </p>
+                <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
+                  Welcome back, {greetingName}
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--cadence-text-secondary)]">
+                  Explore tracks, organize playlists, launch a synchronized listening room, or watch
+                  YouTube videos together with friends.
+                </p>
+              </div>
             </div>
 
-            <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-[var(--cadence-accent-cyan)]">
-              {greetingPrefix}
-            </p>
-            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
-              Welcome back, {greetingName}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--cadence-text-secondary)]">
-              Explore tracks, organize playlists, launch a synchronized listening room, or watch
-              YouTube videos together with friends.
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <LinkButton to="/rooms/create" variant="primary" size="lg">
+                <PlusCircle className="h-4 w-4" aria-hidden="true" />
+                Create Room
+              </LinkButton>
+              <LinkButton to="/rooms/join" variant="secondary" size="md">
+                <Radio className="h-4 w-4 text-[var(--cadence-accent-primary)]" aria-hidden="true" />
+                Join Room
+              </LinkButton>
+              <LinkButton to="/discover" variant="outline" size="md">
+                <Compass className="h-4 w-4" aria-hidden="true" />
+                Discover Music
+              </LinkButton>
+            </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <LinkButton to="/rooms/create" variant="primary" size="lg">
-              <PlusCircle className="h-4 w-4" aria-hidden="true" />
-              Create Room
-            </LinkButton>
-            <LinkButton to="/rooms/join" variant="secondary" size="md">
-              <Radio className="h-4 w-4 text-[var(--cadence-accent-cyan)]" aria-hidden="true" />
-              Join Room
-            </LinkButton>
-            <LinkButton to="/discover" variant="outline" size="md">
-              <Compass className="h-4 w-4" aria-hidden="true" />
-              Discover Music
-            </LinkButton>
-          </div>
-        </div>
+        </AnimatedMusicBackdrop>
       </section>
 
       {/* B. Quick-Access Shortcuts */}

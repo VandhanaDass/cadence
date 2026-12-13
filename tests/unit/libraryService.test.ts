@@ -161,4 +161,37 @@ describe('libraryService validation & Demo Mode persistence', () => {
     const snapAfterDelete = await loadLibrarySnapshot();
     expect(snapAfterDelete.playlists.some((p) => p.id === created.id)).toBe(false);
   });
+
+  it('prevents non-owners from adding, removing, or reordering tracks on shared playlists', async () => {
+    window.localStorage.setItem(
+      'cadence_demo_playlists_v1',
+      JSON.stringify([
+        {
+          id: 'foreign-demo-pl',
+          ownerId: 'other-user',
+          creatorName: 'Other User',
+          isOwner: false,
+          name: 'Shared Mix',
+          description: 'Read only',
+          coverUrl: null,
+          isPublic: true,
+          trackIds: [SAMPLE_TRACKS[0].id],
+          gradientFrom: '#ec4899',
+          gradientTo: '#a855f7',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ])
+    );
+
+    await expect(
+      addTrackToPlaylistRecord('foreign-demo-pl', SAMPLE_TRACKS[1].id, [SAMPLE_TRACKS[0].id], 'local')
+    ).rejects.toThrow(/playlist owner/i);
+    await expect(
+      removeTrackFromPlaylistRecord('foreign-demo-pl', SAMPLE_TRACKS[0].id, [SAMPLE_TRACKS[0].id], 'local')
+    ).rejects.toThrow(/playlist owner/i);
+    await expect(
+      reorderPlaylistTracksRecord('foreign-demo-pl', [SAMPLE_TRACKS[0].id], 'local')
+    ).rejects.toThrow(/playlist owner/i);
+  });
 });

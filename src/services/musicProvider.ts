@@ -1,5 +1,5 @@
 import { SAMPLE_PLAYLISTS, SAMPLE_TRACKS } from '@/data/mockUiData';
-import { isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import type { PlayerTrack } from '@/types';
 import type { PlaylistCardModel } from '@/components/ui/PlaylistCard';
@@ -180,9 +180,23 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
           .limit(12),
       ]);
 
-      const rawTracks = !tracksRes.error && tracksRes.data ? tracksRes.data : [];
+      if (tracksRes.error) {
+        throw new Error(tracksRes.error.message);
+      }
+
+      const rawTracks = tracksRes.data ?? [];
       if (rawTracks.length === 0) {
-        return demoMusicProvider.loadCatalogue();
+        return {
+          tracks: [],
+          trendingTracks: [],
+          newReleases: [],
+          artists: [],
+          playlists: [],
+          genres: [],
+          source: 'supabase',
+          providerLabel: 'Supabase Music Catalogue',
+          hasRealTrendingMetrics: false,
+        };
       }
 
       const tracks: PlayerTrack[] = rawTracks.map((row, idx) => {
@@ -279,7 +293,10 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
         providerLabel: 'Supabase Music Catalogue',
         hasRealTrendingMetrics: false,
       };
-    } catch {
+    } catch (err) {
+      if (!allowDemoMode || isSupabaseConfigured) {
+        throw err instanceof Error ? err : new Error('Failed to load Supabase music catalogue.');
+      }
       return demoMusicProvider.loadCatalogue();
     }
   },

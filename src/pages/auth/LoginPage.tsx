@@ -5,27 +5,30 @@ import { AuthCardLayout } from '@/components/auth/AuthCardLayout';
 import { Button } from '@/components/common/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
-import { validateEmail } from '@/lib/authValidation';
+import { sanitizeRedirectPath, validateEmail } from '@/lib/authValidation';
 
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { signIn } = useAuth();
+  const { signIn, resendConfirmationEmail } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberSession, setRememberSession] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const redirectTo = searchParams.get('redirect') || '/home';
+  const redirectTo = sanitizeRedirectPath(searchParams.get('redirect'), '/home');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
     setErrorMsg(null);
+    setResendMsg(null);
 
     const errors: Record<string, string> = {};
     const emailErr = validateEmail(email);
@@ -36,12 +39,26 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      await signIn(email, password);
+      await signIn(email, password, rememberSession);
       navigate(redirectTo, { replace: true });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    if (resending || !email.trim()) return;
+    setResending(true);
+    setResendMsg(null);
+    try {
+      await resendConfirmationEmail(email);
+      setResendMsg('Verification email sent. Check your inbox and spam folder.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not resend verification email.');
+    } finally {
+      setResending(false);
     }
   }
 
@@ -73,10 +90,28 @@ export function LoginPage() {
       {errorMsg && (
         <div
           role="alert"
-          className="mb-4 flex items-start gap-2.5 rounded-2xl border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] p-3.5 text-xs text-[var(--cadence-text)]"
+          className="mb-4 space-y-2 rounded-2xl border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] p-3.5 text-xs text-[var(--cadence-text)]"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 text-[var(--cadence-error)] mt-0.5" aria-hidden="true" />
-          <span>{errorMsg}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 shrink-0 text-[var(--cadence-error)] mt-0.5" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+          {errorMsg.toLowerCase().includes('verify your email') && email.trim() && (
+            <button
+              type="button"
+              disabled={resending}
+              onClick={() => void handleResendVerification()}
+              className="ml-6 text-xs font-semibold text-[var(--cadence-accent-primary)] hover:underline disabled:opacity-50 cursor-pointer"
+            >
+              {resending ? 'Sending verification link...' : 'Resend verification email'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {resendMsg && (
+        <div className="mb-4 rounded-2xl border border-[var(--cadence-success-border)] bg-[var(--cadence-success-bg)] p-3.5 text-xs text-[var(--cadence-text)]">
+          {resendMsg}
         </div>
       )}
 
@@ -133,7 +168,7 @@ export function LoginPage() {
             type="checkbox"
             checked={rememberSession}
             onChange={(e) => setRememberSession(e.target.checked)}
-            className="h-4 w-4 rounded border-[var(--cadence-border-strong)] accent-violet-600 cursor-pointer"
+            className="h-4 w-4 rounded border-[var(--cadence-border-strong)] accent-pink-500 cursor-pointer"
           />
           <span>Keep me signed in on this device (Supabase session persistence)</span>
         </label>

@@ -121,6 +121,28 @@ export function formatAuthError(error: unknown, fallback = 'Authentication reque
   if (lower.includes('duplicate key') || lower.includes('profiles_username')) {
     return 'That username is already taken. Please pick another one.';
   }
+  if (lower.includes('otp_expired') || lower.includes('token has expired') || lower.includes('expired')) {
+    return 'This verification or password reset link has expired. Please request a fresh link.';
+  }
+  if (lower.includes('session_not_found') || lower.includes('refresh_token_not_found')) {
+    return 'Your session has expired. Please sign in again.';
+  }
 
   return raw || fallback;
+}
+
+/**
+ * Prevents open-redirect vulnerabilities on ?redirect= login parameters by
+ * allowing only same-origin relative application paths.
+ */
+export function sanitizeRedirectPath(
+  rawPath: string | null | undefined,
+  fallback = '/home'
+): string {
+  if (!rawPath) return fallback;
+  const trimmed = rawPath.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return fallback;
+  }
+  return trimmed;
 }

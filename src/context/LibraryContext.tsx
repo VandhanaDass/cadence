@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useToast } from '@/components/feedback/ToastProvider';
+import { useAuth } from '@/context/AuthContext';
+import { isSupabaseConfigured } from '@/lib/env';
 import {
   addTrackToPlaylistRecord,
   createPlaylistRecord,
@@ -49,6 +51,8 @@ const LibraryContext = createContext<LibraryContextValue | null>(null);
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { pushToast } = useToast();
+  const { authStatus, user: authUser } = useAuth();
+  const authUserId = authUser?.id ?? null;
 
   const [favoriteIdList, setFavoriteIdList] = useState<string[]>([]);
   const [savedTrackIdList, setSavedTrackIdList] = useState<string[]>([]);
@@ -71,6 +75,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const refreshLibrary = useCallback(async () => {
+    if (authStatus === 'loading') {
+      setIsLoading(true);
+      return;
+    }
+    if (isSupabaseConfigured && authStatus === 'signed_out') {
+      setFavoriteIdList([]);
+      setSavedTrackIdList([]);
+      setRecentHistoryIds([]);
+      commitPlaylists([]);
+      setStorageMode('supabase');
+      setUserId(null);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
     try {
@@ -86,14 +106,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, [commitPlaylists]);
+  }, [authStatus, commitPlaylists]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void refreshLibrary();
     }, 0);
     return () => clearTimeout(timer);
-  }, [refreshLibrary]);
+  }, [authUserId, refreshLibrary]);
 
   useEffect(() => {
     const handleHistoryUpdate = (event: Event) => {
@@ -127,6 +147,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const toggleFavorite = useCallback(
     async (trackId: string) => {
       setError(null);
+      if (storageMode === 'supabase' && !userId) {
+        const msg = 'Sign in with your Cadence account to save favourites.';
+        setError(msg);
+        pushToast({ title: 'Sign in required', description: msg, tone: 'error' });
+        return;
+      }
       const previous = favoriteIdList;
       const currently = previous.includes(trackId);
       const optimistic = currently
@@ -138,6 +164,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       try {
         const nextIds = await saveFavoriteToggle(trackId, currently, storageMode, userId);
         setFavoriteIdList(nextIds);
+        pushToast({
+          title: currently ? 'Removed from Favourites' : 'Added to Favourites',
+          tone: 'success',
+          durationMs: 2000,
+        });
       } catch (err) {
         // Revert optimistic update cleanly so we never falsely indicate a save succeeded
         setFavoriteIdList(previous);
@@ -152,6 +183,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const toggleSavedTrack = useCallback(
     async (trackId: string) => {
       setError(null);
+      if (storageMode === 'supabase' && !userId) {
+        const msg = 'Sign in with your Cadence account to save tracks.';
+        setError(msg);
+        pushToast({ title: 'Sign in required', description: msg, tone: 'error' });
+        return;
+      }
       const previous = savedTrackIdList;
       const currently = previous.includes(trackId);
       const optimistic = currently
@@ -234,6 +271,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setError(null);
       const target = playlistsRef.current.find((pl) => pl.id === playlistId);
       if (!target) throw new Error('Playlist not found.');
+      if (!target.isOwner) {
+        throw new Error('Only the playlist owner can add tracks to this playlist.');
+      }
       if (target.trackIds.includes(trackId)) {
         pushToast({ title: 'Already in playlist', tone: 'info', durationMs: 2000 });
         return;
@@ -281,6 +321,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setError(null);
       const target = playlistsRef.current.find((pl) => pl.id === playlistId);
       if (!target) throw new Error('Playlist not found.');
+      if (!target.isOwner) {
+        throw new Error('Only the playlist owner can remove tracks from this playlist.');
+      }
       const nextTrackIds = await removeTrackFromPlaylistRecord(
         playlistId,
         trackId,
@@ -304,6 +347,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setError(null);
       const target = playlistsRef.current.find((pl) => pl.id === playlistId);
       if (!target) return;
+      if (!target.isOwner) {
+        throw new Error('Only the playlist owner can reorder tracks in this playlist.');
+      }
       const toIndex = direction === 'up' ? fromIndex - 1 : fromIndex + 1;
       if (toIndex < 0 || toIndex >= target.trackIds.length) return;
 

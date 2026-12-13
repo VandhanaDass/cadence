@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search as SearchIcon } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
+import { YouTubeSearchPanel } from '@/components/media/YouTubeSearchPanel';
 import { PlaylistCard } from '@/components/ui/PlaylistCard';
 import { RoomCard } from '@/components/ui/RoomCard';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -10,6 +11,7 @@ import { TrackCard } from '@/components/ui/TrackCard';
 import { useLibrary } from '@/context/LibraryContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { SAMPLE_ROOMS } from '@/data/mockUiData';
+import type { YouTubeLanguageFilter } from '@/types';
 
 export function SearchPage() {
   const [searchParams] = useSearchParams();
@@ -17,7 +19,17 @@ export function SearchPage() {
   const { playlists } = useLibrary();
 
   const [query, setQuery] = useState(searchParams.get('q') ?? '');
-  const q = query.trim().toLowerCase();
+  const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get('q') ?? '');
+  const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>('all');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const q = debouncedQuery.trim().toLowerCase();
 
   const matchingTracks = useMemo(
     () =>
@@ -58,30 +70,43 @@ export function SearchPage() {
     <div className="mx-auto max-w-7xl space-y-8">
       <div>
         <Badge variant="violet">Unified Search</Badge>
-        <h1 className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
-          Search music, playlists &amp; rooms
+        <h1 className="mt-3 font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
+          Search YouTube music, local tracks, playlists &amp; rooms
         </h1>
       </div>
 
       <div className="relative">
-        <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--cadence-text-muted)]" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Type a track name, artist, genre, or room invite code (e.g. SYN-4821)..."
+          placeholder="Search any song, Tamil/Hindi/English artist, playlist, or room invite code..."
           aria-label="Unified search"
-          className="h-12 w-full rounded-2xl border border-white/10 bg-[#0b1022] pl-11 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none"
+          className="h-12 w-full rounded-2xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] pl-11 pr-4 text-sm text-[var(--cadence-text)] placeholder:text-[var(--cadence-text-muted)] shadow-[var(--cadence-shadow-sm)] focus:border-[var(--cadence-accent-primary)] focus:outline-none"
         />
       </div>
+
+      <YouTubeSearchPanel
+        query={debouncedQuery}
+        language={ytLanguage}
+        onLanguageChange={setYtLanguage}
+        onSelectSuggestion={(kw) => {
+          setQuery(kw);
+          setDebouncedQuery(kw);
+        }}
+      />
 
       {!hasResults ? (
         <EmptyState
           icon={SearchIcon}
-          title={`No results for "${query}"`}
-          description="Check spelling or try searching for Lo-Fi, Synthwave, or SYN-4821."
+          title={`No local library or room matches for "${query}"`}
+          description="Check YouTube search results above or try Lo-Fi, Synthwave, or SYN-4821."
           actionLabel="Clear Search"
-          onAction={() => setQuery('')}
+          onAction={() => {
+            setQuery('');
+            setDebouncedQuery('');
+          }}
         />
       ) : (
         <div className="space-y-10">

@@ -8,6 +8,8 @@ interface ArtworkCoverProps {
   src?: string | null;
   label?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  spinning?: boolean;
+  zoomOnHover?: boolean;
   className?: string;
 }
 
@@ -25,6 +27,8 @@ export function ArtworkCover({
   src,
   label,
   size = 'md',
+  spinning = false,
+  zoomOnHover = false,
   className = '',
 }: ArtworkCoverProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -43,8 +47,9 @@ export function ArtworkCover({
   return (
     <div
       className={cn(
-        'relative flex shrink-0 items-center justify-center overflow-hidden border border-[var(--cadence-border-strong)] shadow-inner',
+        'relative flex shrink-0 items-center justify-center overflow-hidden border border-[var(--cadence-border-strong)] shadow-inner transition-transform duration-300',
         SIZE_MAP[size],
+        spinning && 'ring-4 ring-pink-400/25',
         className
       )}
       style={{
@@ -59,13 +64,25 @@ export function ArtworkCover({
           loading="lazy"
           decoding="async"
           onError={() => setFailedSrc(src ?? null)}
-          className="h-full w-full object-cover"
+          className={cn(
+            'h-full w-full object-cover transition-transform duration-300',
+            zoomOnHover && 'group-hover:scale-105',
+            spinning && 'animate-spin-vinyl rounded-full'
+          )}
         />
       ) : (
         <>
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(255,255,255,0.28),transparent_55%)]" />
-          <div className="pointer-events-none absolute -bottom-4 -right-4 h-16 w-16 rounded-full bg-black/20 blur-md" />
-          <Disc3 className={`relative z-10 text-white/90 ${iconSize}`} aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(255,255,255,0.32),transparent_55%)]" />
+          <div className="pointer-events-none absolute -bottom-4 -right-4 h-16 w-16 rounded-full bg-pink-950/15 blur-md" />
+          <Disc3
+            className={cn(
+              'relative z-10 text-white/95 transition-transform duration-300',
+              iconSize,
+              zoomOnHover && 'group-hover:scale-110',
+              spinning && 'animate-spin-vinyl'
+            )}
+            aria-hidden="true"
+          />
         </>
       )}
     </div>

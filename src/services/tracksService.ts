@@ -1,3 +1,4 @@
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { SAMPLE_TRACKS } from '@/data/mockUiData';
 import { appendDemoListeningHistory } from '@/services/libraryService';
@@ -130,24 +131,44 @@ export function filterDiscoveryCatalogue(
 export async function fetchAvailableTracks(): Promise<TracksFetchResult> {
   try {
     const catalogue = await fetchDiscoveryCatalogue();
-    if (catalogue.tracks.length === 0) {
+    if (catalogue.source === 'supabase') {
+      return { tracks: catalogue.tracks, source: 'supabase' };
+    }
+    if (catalogue.tracks.length === 0 && allowDemoMode) {
       return { tracks: SAMPLE_TRACKS, source: 'sample' };
     }
     return {
       tracks: catalogue.tracks,
-      source: catalogue.source === 'supabase' ? 'supabase' : 'sample',
+      source: 'sample',
     };
-  } catch {
+  } catch (err) {
+    if (!allowDemoMode || isSupabaseConfigured) {
+      throw err instanceof Error ? err : new Error('Unable to load tracks from Supabase.');
+    }
     return { tracks: SAMPLE_TRACKS, source: 'sample' };
   }
 }
 
+const HISTORY_COOLDOWN_MS = 15_000;
+const lastRecordedByTrack = new Map<string, number>();
+
+export function resetListeningHistoryCooldown(): void {
+  lastRecordedByTrack.clear();
+}
+
 /**
  * Records a listening history entry ONLY when a user is authenticated
- * and the `listening_history` table exists. Silently no-ops otherwise.
+ * and the `listening_history` table exists. Deduplicates rapid repeat triggers.
  */
 export async function recordListeningHistory(trackId: string): Promise<void> {
   if (!trackId) return;
+  const now = Date.now();
+  const prevMs = lastRecordedByTrack.get(trackId);
+  if (prevMs !== undefined && now - prevMs < HISTORY_COOLDOWN_MS) {
+    return;
+  }
+  lastRecordedByTrack.set(trackId, now);
+
   const emitHistoryEvent = () => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -157,7 +178,10 @@ export async function recordListeningHistory(trackId: string): Promise<void> {
   };
 
   const supabase = getSupabaseClient();
-  if (!supabase) {
+  if (!supabase || trackId.startsWith('yt:')) {
+    if (!allowDemoMode || (!supabase && isSupabaseConfigured)) {
+      return;
+    }
     appendDemoListeningHistory(trackId);
     emitHistoryEvent();
     return;
@@ -167,6 +191,9 @@ export async function recordListeningHistory(trackId: string): Promise<void> {
     const { data: authData } = await supabase.auth.getUser();
     const user = authData?.user;
     if (!user) {
+      if (isSupabaseConfigured || !allowDemoMode) {
+        return;
+      }
       appendDemoListeningHistory(trackId);
       emitHistoryEvent();
       return;
@@ -175,7 +202,7 @@ export async function recordListeningHistory(trackId: string): Promise<void> {
     const { error } = await supabase.from('listening_history').insert({
       user_id: user.id,
       track_id: trackId,
-      played_at: new Date().toISOString(),
+      played_at: new Date(now).toISOString(),
     });
     if (!error) {
       emitHistoryEvent();

@@ -7,49 +7,7 @@ import {
 } from 'react';
 import { AlertTriangle, Play, Tv } from 'lucide-react';
 import { getYouTubeErrorMessage } from '@/lib/youtube';
-
-declare global {
-  interface Window {
-    YT?: {
-      Player: new (
-        element: HTMLElement | string,
-        options: {
-          videoId: string;
-          width?: string | number;
-          height?: string | number;
-          playerVars?: Record<string, string | number>;
-          events?: {
-            onReady?: (e: { target: YTPlayerInstance }) => void;
-            onStateChange?: (e: { target: YTPlayerInstance; data: number }) => void;
-            onError?: (e: { data: number }) => void;
-          };
-        }
-      ) => YTPlayerInstance;
-      PlayerState: {
-        UNSTARTED: -1;
-        ENDED: 0;
-        PLAYING: 1;
-        PAUSED: 2;
-        BUFFERING: 3;
-        CUED: 5;
-      };
-    };
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-interface YTPlayerInstance {
-  destroy: () => void;
-  loadVideoById: (videoId: string, startSeconds?: number) => void;
-  cueVideoById: (videoId: string, startSeconds?: number) => void;
-  playVideo: () => void;
-  pauseVideo: () => void;
-  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
-  getCurrentTime: () => number;
-  getDuration: () => number;
-  getPlayerState: () => number;
-  getVideoData?: () => { title?: string; video_id?: string };
-}
+import { loadYouTubeIframeApi, type YTPlayerInstance } from '@/lib/youtubeIframeApi';
 
 export interface YouTubePlayerHandle {
   applySync: (videoId: string, targetPositionSec: number, shouldPlay: boolean) => void;
@@ -68,44 +26,6 @@ interface YouTubeSyncPlayerProps {
   onBufferingChange?: (buffering: boolean) => void;
   onPlayerError?: (message: string | null) => void;
   onReady?: () => void;
-}
-
-let ytApiPromise: Promise<void> | null = null;
-
-function loadYouTubeIframeApi(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
-  if (window.YT?.Player) return Promise.resolve();
-  if (ytApiPromise) return ytApiPromise;
-
-  ytApiPromise = new Promise<void>((resolve, reject) => {
-    const prevCallback = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      prevCallback?.();
-      resolve();
-    };
-
-    const scriptId = 'cadence-yt-iframe-api';
-    if (!document.getElementById(scriptId)) {
-      const tag = document.createElement('script');
-      tag.id = scriptId;
-      tag.src = 'https://www.youtube.com/iframe_api';
-      tag.async = true;
-      tag.onerror = () => {
-        ytApiPromise = null;
-        reject(new Error('Could not load official YouTube IFrame Player API.'));
-      };
-      document.head.appendChild(tag);
-    }
-
-    window.setTimeout(() => {
-      if (!window.YT?.Player) {
-        ytApiPromise = null;
-        reject(new Error('YouTube IFrame Player API timed out. Check your network connection.'));
-      }
-    }, 10000);
-  });
-
-  return ytApiPromise;
 }
 
 export const YouTubeSyncPlayer = forwardRef<YouTubePlayerHandle, YouTubeSyncPlayerProps>(

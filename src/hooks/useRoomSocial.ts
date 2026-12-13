@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabaseClient } from '@/lib/supabase';
+import { ensureTrackUuidInSupabase, isUuidString } from '@/services/roomSyncService';
 import {
   fetchRoomDedications,
   fetchRoomMessages,
@@ -334,7 +335,7 @@ export function useRoomSocial({
           event: 'live_reaction',
           payload: rx,
         });
-        if (trackId) {
+        if (isUuidString(trackId)) {
           await persistRoomReaction(roomId, emoji, trackId);
         }
       } catch (err) {
@@ -389,7 +390,11 @@ export function useRoomSocial({
       }
 
       try {
-        await sendRoomDedicationRpc(roomId, toUserId, trackId, note);
+        const matchedTrack = catalog.find((t) => t.id === trackId);
+        const resolvedTrackId = matchedTrack
+          ? await ensureTrackUuidInSupabase(matchedTrack)
+          : trackId;
+        await sendRoomDedicationRpc(roomId, toUserId, resolvedTrackId, note);
         const updated = await fetchRoomDedications(roomId);
         setDedications(updated);
       } catch (err) {

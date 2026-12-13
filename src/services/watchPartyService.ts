@@ -1,3 +1,4 @@
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { SAMPLE_PARTICIPANTS, SAMPLE_WATCH_PARTIES } from '@/data/mockUiData';
 import type {
@@ -59,6 +60,9 @@ export async function fetchPublicWatchParties(): Promise<{
 }> {
   const supabase = getSupabaseClient();
   if (!supabase) {
+    if (!allowDemoMode) {
+      return { parties: [], source: 'supabase' };
+    }
     return { parties: [mapSampleWatchParty().party], source: 'sample' };
   }
 
@@ -74,6 +78,9 @@ export async function fetchPublicWatchParties(): Promise<{
       .limit(20);
 
     if (error || !data) {
+      if (isSupabaseConfigured || !allowDemoMode) {
+        throw new Error(error?.message || 'Unable to load watch parties from Supabase.');
+      }
       return { parties: [mapSampleWatchParty().party], source: 'sample' };
     }
 
@@ -97,7 +104,10 @@ export async function fetchPublicWatchParties(): Promise<{
     }));
 
     return { parties: mapped, source: 'supabase' };
-  } catch {
+  } catch (err) {
+    if (isSupabaseConfigured || !allowDemoMode) {
+      throw err instanceof Error ? err : new Error('Unable to load watch parties from Supabase.');
+    }
     return { parties: [mapSampleWatchParty().party], source: 'sample' };
   }
 }
@@ -225,6 +235,9 @@ export async function endWatchPartyRpc(partyId: string): Promise<void> {
 
 export async function fetchWatchPartyDetail(partyId: string): Promise<WatchPartyDetailData> {
   if (!partyId || partyId.startsWith('demo-')) {
+    if (!allowDemoMode) {
+      throw new Error('Demo Watch Parties are only available in local Demo Mode.');
+    }
     return mapSampleWatchParty(partyId);
   }
 

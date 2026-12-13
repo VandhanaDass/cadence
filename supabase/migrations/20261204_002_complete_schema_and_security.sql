@@ -1023,43 +1023,16 @@ begin
 end;
 $$;
 
--- Protect private Realtime Broadcast/Presence channels (topic format: room:<uuid> or watch:<uuid>)
-do $$
-begin
-  if exists (
-    select 1
-    from information_schema.tables
-    where table_schema = 'realtime' and table_name = 'messages'
-  ) then
-    execute 'alter table realtime.messages enable row level security';
-
-    execute 'drop policy if exists "Room members can subscribe to private room channels" on realtime.messages';
-    execute $pol$
-      create policy "Room members can subscribe to private room channels"
-        on realtime.messages for select
-        to authenticated
-        using (
-          (
-            split_part(realtime.topic(), ':', 1) in ('room', 'watch')
-            and split_part(realtime.topic(), ':', 2) ~* '^[0-9a-f-]{36}$'
-            and public.is_room_member(split_part(realtime.topic(), ':', 2)::uuid, auth.uid())
-          )
-        )
-    $pol$;
-
-    execute 'drop policy if exists "Room members can broadcast on authorized channels" on realtime.messages';
-    execute $pol$
-      create policy "Room members can broadcast on authorized channels"
-        on realtime.messages for insert
-        to authenticated
-        with check (
-          (
-            split_part(realtime.topic(), ':', 1) in ('room', 'watch')
-            and split_part(realtime.topic(), ':', 2) ~* '^[0-9a-f-]{36}$'
-            and public.is_room_member(split_part(realtime.topic(), ':', 2)::uuid, auth.uid())
-          )
-        )
-    $pol$;
-  end if;
-end;
-$$;
+-- Note on Realtime Broadcast/Presence Authorization:
+-- Supabase manages `realtime.messages` internally under the `supabase_realtime_admin`
+-- role, so `ALTER TABLE realtime.messages` and `CREATE POLICY ... ON realtime.messages`
+-- fail with `ERROR: 42501: must be owner of table messages` when run in the SQL Editor.
+-- Persistent room state, queue, chat, reactions, and watch-party tables published above
+-- enforce authorization via `public.*` RLS policies and SECURITY DEFINER RPCs
+-- (`public.is_room_member`, `public.can_access_room`, `public.is_room_host_or_mod`).
+-- If enabling private Realtime Broadcast/Presence policies in Supabase Dashboard
+-- (Realtime -> Policies), restrict topics (`room`, `room-social`, `room-sync`, `watch`,
+-- `watch-sync`) with:
+--   split_part(realtime.topic(), ':', 1) in ('room', 'room-social', 'room-sync', 'watch', 'watch-sync')
+--   and split_part(realtime.topic(), ':', 2) ~* '^[0-9a-f-]{36}$'
+--   and public.is_room_member(split_part(realtime.topic(), ':', 2)::uuid, auth.uid())

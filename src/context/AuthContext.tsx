@@ -7,8 +7,16 @@ import {
   type ReactNode,
 } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { isSupabaseConfigured } from '@/lib/env';
-import { getSupabaseClient } from '@/lib/supabase';
+import {
+  isProductionMissingSupabase,
+  isSupabaseConfigured,
+  supabaseConfigError,
+} from '@/lib/env';
+import {
+  clearAuthSessionStorage,
+  getSupabaseClient,
+  setAuthSessionPersistence,
+} from '@/lib/supabase';
 import { formatAuthError, normalizeUsername, validateUsername } from '@/lib/authValidation';
 import { SAMPLE_PROFILE } from '@/data/mockUiData';
 
@@ -77,6 +85,16 @@ const DEMO_PROFILE: UserProfileRecord = {
   favoriteGenres: [],
 };
 
+const SIGNED_OUT_PROFILE: UserProfileRecord = {
+  id: '',
+  username: 'guest',
+  displayName: 'Guest Listener',
+  avatarUrl: null,
+  bio: '',
+  onboardingCompleted: false,
+  favoriteGenres: [],
+};
+
 function readDemoAccountState(): {
   profile: UserProfileRecord;
   settings: UserSettingsRecord;
@@ -115,11 +133,14 @@ function writeDemoAccountState(profile: UserProfileRecord, settings: UserSetting
 interface AuthContextValue {
   user: User | null;
   authStatus: AuthStatus;
+  isDemoMode: boolean;
+  configError: string | null;
   passwordRecoveryPending: boolean;
   profile: UserProfileRecord;
   settings: UserSettingsRecord;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, rememberSession?: boolean) => Promise<void>;
   signUp: (input: SignUpInput) => Promise<{ needsEmailConfirm: boolean }>;
+  resendConfirmationEmail: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
@@ -140,9 +161,11 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const initialDemo = isSupabaseConfigured
-    ? { profile: DEMO_PROFILE, settings: DEFAULT_SETTINGS }
-    : readDemoAccountState();
+  const isDemoMode = !isSupabaseConfigured && !isProductionMissingSupabase;
+  const initialDemo =
+    isSupabaseConfigured || isProductionMissingSupabase
+      ? { profile: SIGNED_OUT_PROFILE, settings: DEFAULT_SETTINGS }
+      : readDemoAccountState();
 
   const [user, setUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus>(
@@ -227,28 +250,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshAccount = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      const demo = readDemoAccountState();
       setAuthStatus('unconfigured');
       setUser(null);
-      setProfile(demo.profile);
-      setSettings(demo.settings);
+      if (isProductionMissingSupabase) {
+        setProfile(SIGNED_OUT_PROFILE);
+        setSettings(DEFAULT_SETTINGS);
+      } else {
+        const demo = readDemoAccountState();
+        setProfile(demo.profile);
+        setSettings(demo.settings);
+      }
       return;
     }
 
     try {
-      const { data } = await supabase.auth.getUser();
-      if (data?.user) {
+      const { data, error } = await supabase.auth.getUser();
+      if (!error && data?.user) {
         setUser(data.user);
         setAuthStatus('authenticated');
         await loadProfileAndSettings(data.user);
       } else {
+        if (error) {
+          await supabase.auth.signOut().catch(() => {});
+          clearAuthSessionStorage();
+        }
         setUser(null);
         setAuthStatus('signed_out');
-        setProfile(DEMO_PROFILE);
+        setProfile(SIGNED_OUT_PROFILE);
+        setSettings(DEFAULT_SETTINGS);
       }
     } catch {
+      clearAuthSessionStorage();
       setUser(null);
       setAuthStatus('signed_out');
+      setProfile(SIGNED_OUT_PROFILE);
+      setSettings(DEFAULT_SETTINGS);
     }
   }, [loadProfileAndSettings]);
 
@@ -273,7 +309,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPasswordRecoveryPending(false);
         setUser(null);
         setAuthStatus('signed_out');
-        setProfile(DEMO_PROFILE);
+        setProfile(SIGNED_OUT_PROFILE);
         setSettings(DEFAULT_SETTINGS);
       }
     });
@@ -284,25 +320,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadProfileAndSettings, refreshAccount]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string, rememberSession = true) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error(
-        'Supabase is not configured (.env). Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to sign in.'
+        supabaseConfigError ??
+          'Supabase is not configured (.env). Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to sign in.'
       );
     }
-    const { error } = await supabase.auth.signInWithPassword({
+    setAuthSessionPersistence(rememberSession);
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
     if (error) throw new Error(formatAuthError(error, 'Unable to sign in.'));
-  }, []);
+    if (data.user) {
+      setUser(data.user);
+      setAuthStatus('authenticated');
+      await loadProfileAndSettings(data.user);
+    }
+  }, [loadProfileAndSettings]);
 
   const signUp = useCallback(async ({ fullName, username, email, password }: SignUpInput) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error(
-        'Supabase is not configured (.env). Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to create an account.'
+        supabaseConfigError ??
+          'Supabase is not configured (.env). Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to create an account.'
       );
     }
 
@@ -330,13 +374,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
     if (error) throw new Error(formatAuthError(error, 'Unable to create account.'));
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('An account with this email address already exists. Try logging in instead.');
+    }
     return { needsEmailConfirm: Boolean(data.user && !data.session) };
+  }, []);
+
+  const resendConfirmationEmail = useCallback(async (email: string) => {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      throw new Error(
+        supabaseConfigError ?? 'Supabase is not configured (.env). Add your project credentials first.'
+      );
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: {
+        emailRedirectTo: `${window.location.origin}/onboarding`,
+      },
+    });
+    if (error) throw new Error(formatAuthError(error, 'Unable to resend verification email.'));
   }, []);
 
   const signOut = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
+    clearAuthSessionStorage();
+    setPasswordRecoveryPending(false);
+    setUser(null);
+    setAuthStatus('signed_out');
+    setProfile(SIGNED_OUT_PROFILE);
+    setSettings(DEFAULT_SETTINGS);
     if (error) throw new Error(formatAuthError(error, 'Unable to sign out.'));
   }, []);
 
@@ -409,6 +479,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const supabase = getSupabaseClient();
       if (!supabase) {
+        if (isProductionMissingSupabase) {
+          throw new Error(
+            supabaseConfigError ??
+              'Supabase is not configured for production. Profile changes cannot be saved.'
+          );
+        }
         setProfile(nextProfile);
         writeDemoAccountState(nextProfile, settings);
         return;
@@ -420,15 +496,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const { error } = await supabase
         .from('profiles')
-        .update({
-          display_name: nextDisplay,
-          username: nextUsername,
-          bio: nextBio,
-          avatar_url: nextAvatar,
-          favorite_genres: nextGenres,
-          onboarding_completed: nextOnboarding,
-        })
-        .eq('id', user.id);
+        .upsert(
+          {
+            id: user.id,
+            display_name: nextDisplay,
+            username: nextUsername,
+            bio: nextBio,
+            avatar_url: nextAvatar,
+            favorite_genres: nextGenres,
+            onboarding_completed: nextOnboarding,
+          },
+          { onConflict: 'id' }
+        );
 
       if (error) throw new Error(formatAuthError(error, 'Unable to update profile.'));
       setProfile(nextProfile);
@@ -442,6 +521,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const supabase = getSupabaseClient();
 
       if (!supabase) {
+        if (isProductionMissingSupabase) {
+          throw new Error(
+            supabaseConfigError ??
+              'Supabase is not configured for production. Settings cannot be saved.'
+          );
+        }
         setSettings(next);
         writeDemoAccountState(profile, next);
         return;
@@ -497,6 +582,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const supabase = getSupabaseClient();
       if (!supabase) {
+        if (isProductionMissingSupabase) {
+          throw new Error(
+            supabaseConfigError ??
+              'Supabase is not configured for production. Onboarding cannot be saved.'
+          );
+        }
         setProfile(nextProfile);
         setSettings(nextSettings);
         writeDemoAccountState(nextProfile, nextSettings);
@@ -551,11 +642,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         authStatus,
+        isDemoMode,
+        configError: supabaseConfigError,
         passwordRecoveryPending,
         profile,
         settings,
         signIn,
         signUp,
+        resendConfirmationEmail,
         signOut,
         resetPassword,
         updatePassword,

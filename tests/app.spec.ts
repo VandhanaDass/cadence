@@ -316,4 +316,22 @@ test.describe('Cadence E2E Critical Flows', () => {
     await memberPage.getByRole('button', { name: 'Leave Room' }).click();
     await expect(memberPage).toHaveURL(/\/rooms$/);
   });
+
+  test('Discover & Search pages load in light theme with YouTube Music Search panel and responsive controls', async ({
+    page,
+  }) => {
+    await page.goto('/discover');
+    await expect(page.locator('html')).toHaveClass(/light/);
+    await expect(page.getByTestId('youtube-search-panel')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tamil', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hindi', exact: true })).toBeVisible();
+
+    await page.goto('/search?q=Vaseegara');
+    await expect(page.getByTestId('youtube-search-panel')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    expect(overflow).toBe(false);
+  });
 });

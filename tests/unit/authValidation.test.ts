@@ -4,6 +4,7 @@ import {
   getPasswordStrength,
   MAX_AVATAR_BYTES,
   normalizeUsername,
+  sanitizeRedirectPath,
   validateAvatarFile,
   validateConfirmPassword,
   validateEmail,
@@ -11,6 +12,7 @@ import {
   validatePassword,
   validateUsername,
 } from '@/lib/authValidation';
+import { evaluateSupabaseEnv, normalizeSupabaseUrl } from '@/lib/env';
 
 describe('authValidation helpers', () => {
   it('validates names, emails, and normalizes usernames cleanly', () => {
@@ -51,11 +53,65 @@ describe('authValidation helpers', () => {
     expect(validateAvatarFile(oversized)).toMatch(/2 MB/);
   });
 
-  it('maps Supabase auth errors to safe user-facing messages', () => {
+  it('maps Supabase auth errors to safe user-facing messages and sanitizes redirects', () => {
     expect(formatAuthError(new Error('User already registered'))).toMatch(/already exists/);
     expect(formatAuthError(new Error('Invalid login credentials'))).toMatch(
       /Invalid email address or password/
     );
     expect(formatAuthError(new Error('Email not confirmed'))).toMatch(/verify your email/);
+    expect(formatAuthError('otp_expired')).toMatch(/expired/i);
+    expect(formatAuthError('session_not_found')).toMatch(/sign in again/i);
+
+    expect(sanitizeRedirectPath('/playlists/123?sort=title')).toBe('/playlists/123?sort=title');
+    expect(sanitizeRedirectPath('https://evil.example/phish')).toBe('/home');
+    expect(sanitizeRedirectPath('//evil.example')).toBe('/home');
+    expect(sanitizeRedirectPath(null)).toBe('/home');
+  });
+
+  it('distinguishes localhost Demo Mode from unconfigured production deployments', () => {
+    const localDemo = evaluateSupabaseEnv({
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      isProd: true,
+      hostname: '127.0.0.1',
+    });
+    expect(localDemo.isSupabaseConfigured).toBe(false);
+    expect(localDemo.allowDemoMode).toBe(true);
+    expect(localDemo.isProductionMissingSupabase).toBe(false);
+    expect(localDemo.configError).toBeNull();
+
+    const prodMissing = evaluateSupabaseEnv({
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      isProd: true,
+      hostname: 'cadence-chi-cyan.vercel.app',
+    });
+    expect(prodMissing.isSupabaseConfigured).toBe(false);
+    expect(prodMissing.allowDemoMode).toBe(false);
+    expect(prodMissing.isProductionMissingSupabase).toBe(true);
+    expect(prodMissing.configError).toMatch(/not configured/i);
+
+    const badUrl = evaluateSupabaseEnv({
+      supabaseUrl: 'http://not-https.example.com',
+      supabaseAnonKey: 'anon-key-123',
+      isProd: true,
+      hostname: 'cadence-chi-cyan.vercel.app',
+    });
+    expect(badUrl.isSupabaseConfigured).toBe(false);
+    expect(badUrl.configError).toMatch(/VITE_SUPABASE_URL is invalid/);
+
+    const validProd = evaluateSupabaseEnv({
+      supabaseUrl: 'https://demo-ref.supabase.co',
+      supabaseAnonKey: 'sb_publishable_demo_key',
+      isProd: true,
+      hostname: 'cadence-chi-cyan.vercel.app',
+    });
+    expect(validProd.isSupabaseConfigured).toBe(true);
+    expect(validProd.isProductionMissingSupabase).toBe(false);
+    expect(validProd.configError).toBeNull();
+
+    expect(normalizeSupabaseUrl('https://demo-ref.supabase.co/rest/v1/')).toBe(
+      'https://demo-ref.supabase.co'
+    );
   });
 });

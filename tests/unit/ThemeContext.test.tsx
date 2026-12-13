@@ -27,30 +27,29 @@ describe('ThemeProvider', () => {
     document.documentElement.classList.remove('light', 'dark');
   });
 
-  it('defaults to dark and persists manual light/system changes to localStorage', () => {
+  it('defaults to light and persists manual dark/system changes to localStorage', () => {
     render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
-    expect(screen.getByTestId('resolved')).toHaveTextContent('dark');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-
-    act(() => {
-      screen.getByText('Light').click();
-    });
-
     expect(screen.getByTestId('mode')).toHaveTextContent('light');
     expect(screen.getByTestId('resolved')).toHaveTextContent('light');
-    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
     expect(document.documentElement.classList.contains('light')).toBe(true);
 
     act(() => {
       screen.getByText('Cycle').click();
     });
     expect(screen.getByTestId('mode')).toHaveTextContent('system');
+
+    act(() => {
+      screen.getByText('Cycle').click();
+    });
+    expect(screen.getByTestId('mode')).toHaveTextContent('dark');
+    expect(screen.getByTestId('resolved')).toHaveTextContent('dark');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('responds dynamically to OS prefers-color-scheme changes in system mode', () => {

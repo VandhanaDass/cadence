@@ -42,7 +42,7 @@ const DRAWER_LINKS = [
 
 export function TopBar() {
   const navigate = useNavigate();
-  const { authStatus, profile, signOut } = useAuth();
+  const { authStatus, isDemoMode, profile, signOut } = useAuth();
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -113,8 +113,20 @@ export function TopBar() {
           <ThemeToggle />
 
           <div className="hidden md:block">
-            <Badge variant={authStatus === 'authenticated' ? 'emerald' : 'violet'}>
-              {authStatus === 'authenticated' ? 'Cloud Synced' : 'Demo Mode'}
+            <Badge
+              variant={
+                authStatus === 'authenticated'
+                  ? 'emerald'
+                  : isDemoMode
+                    ? 'violet'
+                    : 'amber'
+              }
+            >
+              {authStatus === 'authenticated'
+                ? 'Cloud Synced'
+                : isDemoMode
+                  ? 'Demo Mode'
+                  : 'Auth Required'}
             </Badge>
           </div>
 
@@ -128,7 +140,7 @@ export function TopBar() {
 
           <Link
             to="/rooms/create"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 text-xs font-semibold text-white shadow-[var(--cadence-shadow-glow)] transition hover:brightness-110"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 px-3 text-xs font-semibold text-white shadow-[var(--cadence-shadow-glow)] transition hover:brightness-110"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Create Room</span>

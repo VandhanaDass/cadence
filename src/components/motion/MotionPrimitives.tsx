@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MotionConfig, motion, type HTMLMotionProps, type Variants } from 'motion/react';
 import { cn } from '@/lib/cn';
 
@@ -133,5 +133,79 @@ export function AmbientGlow({ className }: { className?: string }) {
         className
       )}
     />
+  );
+}
+
+/**
+ * Lightweight 3D perspective card tilt for desktop mouse interaction with pink specular sheen.
+ * Automatically disables continuous tilt on touch devices and prefers-reduced-motion environments.
+ */
+export function Tilt3DCard({
+  children,
+  className,
+  maxTiltDeg = 5,
+}: {
+  children: ReactNode;
+  className?: string;
+  maxTiltDeg?: number;
+}) {
+  const [tilt, setTilt] = useState<{ rx: number; ry: number; gx: number; gy: number; active: boolean }>({
+    rx: 0,
+    ry: 0,
+    gx: 50,
+    gy: 50,
+    active: false,
+  });
+
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (prefersReducedMotion || e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    const ry = (px - 0.5) * maxTiltDeg * 2;
+    const rx = (0.5 - py) * maxTiltDeg * 2;
+    setTilt({
+      rx: Number(rx.toFixed(2)),
+      ry: Number(ry.toFixed(2)),
+      gx: Math.round(px * 100),
+      gy: Math.round(py * 100),
+      active: true,
+    });
+  }
+
+  function handlePointerLeave() {
+    if (tilt.active) {
+      setTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
+    }
+  }
+
+  return (
+    <div
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={cn('relative transition-transform duration-200 ease-out will-change-transform', className)}
+      style={{
+        transform: tilt.active
+          ? `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translateZ(4px)`
+          : 'perspective(900px) rotateX(0deg) rotateY(0deg) translateZ(0px)',
+      }}
+    >
+      {tilt.active && !prefersReducedMotion && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] transition-opacity duration-200"
+          style={{
+            background: `radial-gradient(240px circle at ${tilt.gx}% ${tilt.gy}%, rgba(244, 114, 182, 0.16), transparent 72%)`,
+          }}
+        />
+      )}
+      {children}
+    </div>
   );
 }

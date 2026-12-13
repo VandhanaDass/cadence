@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Compass, Info, Play, Search, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { MusicIllustration } from '@/components/common/MusicIllustration';
+import { YouTubeSearchPanel } from '@/components/media/YouTubeSearchPanel';
 import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { ArtistCard, GenrePillCard } from '@/components/ui/ArtistCard';
 import { PlaylistCard } from '@/components/ui/PlaylistCard';
@@ -18,11 +20,13 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { TrackCard } from '@/components/ui/TrackCard';
 import { usePlayer } from '@/context/PlayerContext';
+import { hasYouTubeSearchProxy } from '@/lib/env';
 import type { DiscoveryCatalogueData } from '@/services/musicProvider';
 import {
   fetchDiscoveryCatalogue,
   filterDiscoveryCatalogue,
 } from '@/services/tracksService';
+import type { YouTubeLanguageFilter } from '@/types';
 
 type SortOption = 'newest' | 'title' | 'artist';
 type ScopeTab = 'all' | 'tracks' | 'artists' | 'playlists' | 'genres';
@@ -47,6 +51,7 @@ export function DiscoverPage() {
   const [selectedGenre, setSelectedGenre] = useState<string>(initialGenre);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [scopeTab, setScopeTab] = useState<ScopeTab>('all');
+  const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>('all');
 
   const [catalogue, setCatalogue] = useState<DiscoveryCatalogueData | null>(null);
   const [fetchStatus, setFetchStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -153,24 +158,27 @@ export function DiscoverPage() {
   return (
     <PageTransition className="mx-auto max-w-7xl space-y-8">
       {/* Page Header */}
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="cyan">
-              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-              Music Discovery
-            </Badge>
-            <Badge variant={catalogue?.source === 'supabase' ? 'emerald' : 'amber'}>
-              {catalogue?.providerLabel ?? 'Loading Catalogue'}
-            </Badge>
+      <div className="cadence-surface flex flex-col justify-between gap-4 rounded-3xl p-6 shadow-[var(--cadence-shadow-sm)] lg:flex-row lg:items-center">
+        <div className="flex items-center gap-5">
+          <MusicIllustration variant="discover" className="hidden sm:block" />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="cyan">
+                <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+                Music Discovery
+              </Badge>
+              <Badge variant={catalogue?.source === 'supabase' ? 'emerald' : 'amber'}>
+                {catalogue?.providerLabel ?? 'Loading Catalogue'}
+              </Badge>
+            </div>
+            <h1 className="mt-3 font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
+              Explore tracks, artists &amp; YouTube music
+            </h1>
+            <p className="mt-1 text-sm text-[var(--cadence-text-muted)]">
+              Search local sample audio or live YouTube music videos across Tamil, Hindi, Telugu,
+              English &amp; international releases.
+            </p>
           </div>
-          <h1 className="mt-3 font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
-            Explore tracks, artists &amp; genres
-          </h1>
-          <p className="mt-1 text-sm text-[var(--cadence-text-muted)]">
-            Search across music titles, artists, genres, and playlists, or play directly through the
-            persistent global player.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -447,6 +455,16 @@ export function DiscoverPage() {
             </section>
           )}
         </div>
+      )}
+      {/* Dynamic YouTube Data API v3 Search Panel */}
+      {(hasYouTubeSearchProxy || !isFiltered || scopeTab === 'tracks') && (
+        <YouTubeSearchPanel
+          query={debouncedQuery}
+          language={ytLanguage}
+          onLanguageChange={setYtLanguage}
+          onSelectSuggestion={handleSuggestionClick}
+          alwaysShowPrompt={!isFiltered}
+        />
       )}
     </PageTransition>
   );

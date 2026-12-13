@@ -1,15 +1,32 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
 import { AuthCardLayout } from '@/components/auth/AuthCardLayout';
 import { Button, LinkButton } from '@/components/common/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
-import { validateConfirmPassword, validatePassword } from '@/lib/authValidation';
+import { formatAuthError, validateConfirmPassword, validatePassword } from '@/lib/authValidation';
+
+function readRecoveryUrlError(searchParams: URLSearchParams): string | null {
+  const hashRaw = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
+  const hashParams = new URLSearchParams(hashRaw);
+  const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
+  const errorDesc = hashParams.get('error_description') || searchParams.get('error_description');
+  const errorName = hashParams.get('error') || searchParams.get('error');
+
+  if (!errorCode && !errorDesc && !errorName) return null;
+  return formatAuthError(
+    errorDesc || errorCode || errorName || 'expired',
+    'This password recovery link is invalid or has expired. Please request a fresh link.'
+  );
+}
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { authStatus, passwordRecoveryPending, updatePassword, signOut } = useAuth();
+
+  const urlRecoveryError = useMemo(() => readRecoveryUrlError(searchParams), [searchParams]);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -93,9 +110,11 @@ export function ResetPasswordPage() {
             role="alert"
             className="rounded-2xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-muted)] p-4 text-xs leading-relaxed text-[var(--cadence-text-secondary)]"
           >
-            {authStatus === 'loading'
-              ? 'Verifying recovery link...'
-              : 'Open this page from a valid Supabase password recovery link sent to your email, or request a fresh reset email below.'}
+            {urlRecoveryError
+              ? urlRecoveryError
+              : authStatus === 'loading'
+                ? 'Verifying recovery link...'
+                : 'Open this page from a valid Supabase password recovery link sent to your email, or request a fresh reset email below.'}
           </div>
           <LinkButton to="/forgot-password" variant="secondary" size="md" className="w-full">
             Request Password Reset Link

@@ -28,12 +28,12 @@ function isValidThemeMode(value: string | null): value is ThemeMode {
 
 export function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return 'dark';
+    return 'light';
   }
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-export function readStoredThemeMode(defaultMode: ThemeMode = 'dark'): ThemeMode {
+export function readStoredThemeMode(defaultMode: ThemeMode = 'light'): ThemeMode {
   if (typeof window === 'undefined') return defaultMode;
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -58,7 +58,7 @@ export function applyThemeToDocument(resolved: ResolvedTheme) {
 
 export function ThemeProvider({
   children,
-  defaultMode = 'dark',
+  defaultMode = 'light',
 }: {
   children: ReactNode;
   defaultMode?: ThemeMode;

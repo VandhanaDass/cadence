@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase';
+import { getYouTubeWatchUrl } from '@/lib/youtubeIframeApi';
 import { formatTime } from '@/services/tracksService';
 import type {
   PlaybackStatus,
@@ -7,11 +8,56 @@ import type {
   RoomState,
 } from '@/types';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuidString(value: string | null | undefined): boolean {
+  return Boolean(value && UUID_REGEX.test(value.trim()));
+}
+
+const TRACK_SELECT_EXTENDED =
+  'id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info, provider, youtube_video_id, embeddable';
+const TRACK_SELECT_BASE =
+  'id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info';
+
+export function mapSupabaseTrackRecord(
+  t: Record<string, unknown>,
+  fallbackId?: string,
+  gradient: [string, string] = ['#ec4899', '#8b5cf6']
+): PlayerTrack {
+  const dur = Number(t.duration_seconds ?? 0);
+  const ytId = t.youtube_video_id ? String(t.youtube_video_id) : undefined;
+  const providerRaw = t.provider ? String(t.provider) : ytId ? 'youtube' : 'html5';
+  const isYt = providerRaw === 'youtube' || Boolean(ytId);
+  const watchUrl = ytId ? getYouTubeWatchUrl(ytId) : undefined;
+
+  return {
+    id: String(t.id ?? fallbackId ?? ''),
+    title: String(t.title ?? 'Track'),
+    artist: String(t.artist_name ?? 'Unknown Artist'),
+    album: isYt ? 'YouTube Music' : 'Room Queue',
+    genre: String(t.genre ?? (isYt ? 'YouTube Music' : 'Music')),
+    durationSeconds: dur,
+    duration: formatTime(dur),
+    bpm: isYt ? 0 : 100,
+    artworkUrl: t.artwork_url ? String(t.artwork_url) : null,
+    audioUrl: String(t.audio_url ?? watchUrl ?? ''),
+    gradientFrom: gradient[0],
+    gradientTo: gradient[1],
+    sourceNote: String(
+      t.source_info ?? (isYt ? 'Official YouTube IFrame Player' : 'Supabase Catalogue')
+    ),
+    provider: isYt ? 'youtube' : 'html5',
+    youtubeVideoId: ytId,
+    youtubeUrl: watchUrl,
+    embeddable: t.embeddable !== undefined ? Boolean(t.embeddable) : true,
+  };
+}
+
 const ACCENT_PAIRS: Array<[string, string]> = [
+  ['#ec4899', '#8b5cf6'],
+  ['#f43f8e', '#a855f7'],
   ['#7c3aed', '#38bdf8'],
-  ['#4f46e5', '#c084fc'],
-  ['#0284c7', '#6366f1'],
-  ['#9333ea', '#2563eb'],
+  ['#db2777', '#6366f1'],
 ];
 
 export async function fetchServerClockOffsetMs(): Promise<number> {
@@ -94,6 +140,43 @@ export async function advanceRoomQueueRpc(roomId: string): Promise<RoomState> {
   };
 }
 
+export async function ensureTrackUuidInSupabase(track: PlayerTrack): Promise<string> {
+  if (isUuidString(track.id)) {
+    return track.id;
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Supabase client not configured.');
+  }
+
+  const videoId =
+    track.youtubeVideoId || (track.id.startsWith('yt:') ? track.id.slice(3) : '');
+
+  if (!videoId) {
+    throw new Error('This track cannot be persisted to a Supabase listening room.');
+  }
+
+  const { data, error } = await supabase.rpc('upsert_youtube_track', {
+    p_video_id: videoId,
+    p_title: track.title,
+    p_artist_name: track.artist,
+    p_duration_seconds: Math.max(1, Math.round(track.durationSeconds || 180)),
+    p_artwork_url: track.artworkUrl ?? null,
+    p_genre: track.genre || 'YouTube Music',
+    p_embeddable: track.embeddable !== false,
+  });
+
+  if (error || !data) {
+    throw new Error(
+      error?.message ||
+        'Run Migration 010 in Supabase SQL Editor to enable YouTube track persistence in Listening Rooms.'
+    );
+  }
+
+  return String((data as Record<string, unknown>).id);
+}
+
 export async function reorderRoomQueueRpc(
   roomId: string,
   orderedQueueIds: string[]
@@ -112,6 +195,24 @@ export async function reorderRoomQueueRpc(
   if (error) throw new Error(error.message);
 }
 
+export async function playNextRoomQueueRpc(
+  roomId: string,
+  opts: { queueItemId?: string; trackId?: string }
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase client not configured.');
+
+  const { error } = await supabase.rpc('manage_room_queue', {
+    p_room_id: roomId,
+    p_action: 'play_next',
+    p_track_id: opts.trackId ?? null,
+    p_queue_item_id: opts.queueItemId ?? null,
+    p_ordered_ids: null,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
 export async function fetchTrackByIdFromSupabase(
   trackId: string,
   fallbackCatalog: PlayerTrack[]
@@ -123,29 +224,24 @@ export async function fetchTrackByIdFromSupabase(
   if (!supabase) return null;
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('tracks')
-      .select('id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info')
+      .select(TRACK_SELECT_EXTENDED)
       .eq('id', trackId)
       .maybeSingle();
 
+    if (error) {
+      const retry = await supabase
+        .from('tracks')
+        .select(TRACK_SELECT_BASE)
+        .eq('id', trackId)
+        .maybeSingle();
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
+
     if (error || !data) return null;
-    const dur = Number(data.duration_seconds ?? 0);
-    return {
-      id: String(data.id),
-      title: String(data.title),
-      artist: String(data.artist_name ?? 'Unknown Artist'),
-      album: 'Catalogue',
-      genre: String(data.genre ?? 'Music'),
-      durationSeconds: dur,
-      duration: formatTime(dur),
-      bpm: 100,
-      artworkUrl: data.artwork_url ? String(data.artwork_url) : null,
-      audioUrl: String(data.audio_url ?? ''),
-      gradientFrom: '#7c3aed',
-      gradientTo: '#38bdf8',
-      sourceNote: String(data.source_info ?? 'Supabase Catalogue'),
-    };
+    return mapSupabaseTrackRecord(data as Record<string, unknown>, trackId);
   } catch {
     return null;
   }
@@ -160,7 +256,10 @@ export async function fetchLatestRoomSyncSnapshot(
     return { state: null, currentTrack: null, queue: [] };
   }
 
-  const [stateRes, queueRes] = await Promise.all([
+  const queueSelectExtended = `id, room_id, track_id, added_by, position, status, tracks(${TRACK_SELECT_EXTENDED})`;
+  const queueSelectBase = `id, room_id, track_id, added_by, position, status, tracks(${TRACK_SELECT_BASE})`;
+
+  const [stateRes, initialQueueRes] = await Promise.all([
     supabase
       .from('room_state')
       .select(
@@ -170,13 +269,22 @@ export async function fetchLatestRoomSyncSnapshot(
       .maybeSingle(),
     supabase
       .from('room_queue')
-      .select(
-        'id, room_id, track_id, position, status, tracks(id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info)'
-      )
+      .select(queueSelectExtended)
       .eq('room_id', roomId)
       .eq('status', 'queued')
       .order('position', { ascending: true }),
   ]);
+
+  let queueRows = initialQueueRes.data as Array<Record<string, unknown>> | null;
+  if (initialQueueRes.error) {
+    const retry = await supabase
+      .from('room_queue')
+      .select(queueSelectBase)
+      .eq('room_id', roomId)
+      .eq('status', 'queued')
+      .order('position', { ascending: true });
+    queueRows = retry.data as Array<Record<string, unknown>> | null;
+  }
 
   const stateRec = stateRes.data as Record<string, unknown> | null;
   const state: RoomState | null = stateRec
@@ -192,26 +300,34 @@ export async function fetchLatestRoomSyncSnapshot(
       }
     : null;
 
-  const queue: RoomQueueItem[] = (queueRes.data ?? []).map((q, idx) => {
-    const rec = q as Record<string, unknown>;
+  const addedByIds = Array.from(
+    new Set(
+      (queueRows ?? [])
+        .map((r) => (r.added_by ? String(r.added_by) : null))
+        .filter((v): v is string => Boolean(v))
+    )
+  );
+  const adderMap = new Map<string, { displayName: string; username: string }>();
+  if (addedByIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('id, display_name, username')
+      .in('id', addedByIds);
+    for (const p of profiles ?? []) {
+      const rec = p as Record<string, unknown>;
+      adderMap.set(String(rec.id), {
+        displayName: String(rec.display_name ?? rec.username ?? 'Member'),
+        username: String(rec.username ?? 'member'),
+      });
+    }
+  }
+
+  const queue: RoomQueueItem[] = (queueRows ?? []).map((rec, idx) => {
     const t = (rec.tracks as Record<string, unknown> | null) ?? {};
-    const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
-    const dur = Number(t.duration_seconds ?? 0);
-    const mappedTrack: PlayerTrack = {
-      id: String(t.id ?? rec.track_id),
-      title: String(t.title ?? 'Track'),
-      artist: String(t.artist_name ?? 'Artist'),
-      album: 'Room Queue',
-      genre: String(t.genre ?? 'Music'),
-      durationSeconds: dur,
-      duration: formatTime(dur),
-      bpm: 100,
-      artworkUrl: t.artwork_url ? String(t.artwork_url) : null,
-      audioUrl: String(t.audio_url ?? ''),
-      gradientFrom: from,
-      gradientTo: to,
-      sourceNote: String(t.source_info ?? 'Supabase Catalogue'),
-    };
+    const pair = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
+    const mappedTrack = mapSupabaseTrackRecord(t, String(rec.track_id), pair);
+    const addedById = rec.added_by ? String(rec.added_by) : null;
+    const adder = addedById ? adderMap.get(addedById) : undefined;
     return {
       id: String(rec.id),
       roomId: String(rec.room_id),
@@ -219,6 +335,9 @@ export async function fetchLatestRoomSyncSnapshot(
       track: mappedTrack,
       position: Number(rec.position ?? idx),
       status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
+      addedBy: addedById,
+      addedByName: adder?.displayName,
+      addedByUsername: adder?.username,
     };
   });
 

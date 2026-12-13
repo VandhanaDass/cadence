@@ -1,8 +1,18 @@
 import { SAMPLE_PLAYLISTS, SAMPLE_TRACKS } from '@/data/mockUiData';
 import { validateAvatarFile } from '@/lib/authValidation';
-import { isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import type { LibraryPlaylist, LibraryStorageMode } from '@/types';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertSupabaseTrackUuid(trackId: string, actionLabel: string): void {
+  if (!UUID_REGEX.test(trackId)) {
+    throw new Error(
+      `Only Supabase catalogue tracks can be ${actionLabel} right now (external YouTube tracks are session-only).`
+    );
+  }
+}
 
 const FAV_STORAGE_KEY = 'cadence_demo_favorites_v1';
 const SAVED_TRACKS_STORAGE_KEY = 'cadence_demo_saved_tracks_v1';
@@ -264,74 +274,89 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
           .limit(25),
       ]);
 
-      if (!favRes.error && !plRes.error) {
-        const favoriteIds = (favRes.data ?? []).map((row) => String(row.track_id));
-        const savedTrackIds =
-          !savedRes.error && savedRes.data
-            ? savedRes.data.map((row) => String(row.track_id))
-            : favoriteIds;
-        const recentHistoryIds =
-          !histRes.error && histRes.data
-            ? Array.from(new Set(histRes.data.map((row) => String(row.track_id))))
-            : [];
-
-        const ownerIds = Array.from(
-          new Set((plRes.data ?? []).map((row) => String(row.user_id)))
+      if (favRes.error || plRes.error) {
+        throw new Error(
+          favRes.error?.message || plRes.error?.message || 'Unable to load library from Supabase.'
         );
-        const creatorMap = new Map<string, string>();
-        if (ownerIds.length > 0) {
-          const { data: profileRows } = await supabase
-            .from('profiles')
-            .select('id, display_name, username')
-            .in('id', ownerIds);
-          for (const p of profileRows ?? []) {
-            const rec = p as Record<string, unknown>;
-            creatorMap.set(
-              String(rec.id),
-              String(rec.display_name || rec.username || 'Listener')
-            );
-          }
-        }
-
-        const playlists: LibraryPlaylist[] = (plRes.data ?? []).map((row, idx) => {
-          const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
-          const relTracks = Array.isArray(row.playlist_tracks)
-            ? [...(row.playlist_tracks as Array<{ track_id: string; position: number }>)].sort(
-                (a, b) => a.position - b.position
-              )
-            : [];
-
-          const owner = String(row.user_id);
-          return {
-            id: String(row.id),
-            ownerId: owner,
-            creatorName:
-              owner === userId ? 'You' : creatorMap.get(owner) ?? 'Community Member',
-            isOwner: owner === userId,
-            name: String(row.name),
-            description: String(row.description ?? ''),
-            coverUrl: row.cover_url ? String(row.cover_url) : null,
-            isPublic: Boolean(row.is_public),
-            trackIds: relTracks.map((t) => String(t.track_id)),
-            gradientFrom: from,
-            gradientTo: to,
-            createdAt: String(row.created_at),
-            updatedAt: String(row.updated_at),
-          };
-        });
-
-        return {
-          favoriteIds,
-          savedTrackIds,
-          recentHistoryIds,
-          playlists,
-          storageMode: 'supabase',
-          userId,
-        };
       }
-    } catch {
-      // Fall back cleanly if DB schema hasn't finished applying
+
+      const favoriteIds = (favRes.data ?? []).map((row) => String(row.track_id));
+      const savedTrackIds =
+        !savedRes.error && savedRes.data
+          ? savedRes.data.map((row) => String(row.track_id))
+          : [];
+      const recentHistoryIds =
+        !histRes.error && histRes.data
+          ? Array.from(new Set(histRes.data.map((row) => String(row.track_id))))
+          : [];
+
+      const ownerIds = Array.from(
+        new Set((plRes.data ?? []).map((row) => String(row.user_id)))
+      );
+      const creatorMap = new Map<string, string>();
+      if (ownerIds.length > 0) {
+        const { data: profileRows } = await supabase
+          .from('profiles')
+          .select('id, display_name, username')
+          .in('id', ownerIds);
+        for (const p of profileRows ?? []) {
+          const rec = p as Record<string, unknown>;
+          creatorMap.set(
+            String(rec.id),
+            String(rec.display_name || rec.username || 'Listener')
+          );
+        }
+      }
+
+      const playlists: LibraryPlaylist[] = (plRes.data ?? []).map((row, idx) => {
+        const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
+        const relTracks = Array.isArray(row.playlist_tracks)
+          ? [...(row.playlist_tracks as Array<{ track_id: string; position: number }>)].sort(
+              (a, b) => a.position - b.position
+            )
+          : [];
+
+        const owner = String(row.user_id);
+        return {
+          id: String(row.id),
+          ownerId: owner,
+          creatorName:
+            owner === userId ? 'You' : creatorMap.get(owner) ?? 'Community Member',
+          isOwner: owner === userId,
+          name: String(row.name),
+          description: String(row.description ?? ''),
+          coverUrl: row.cover_url ? String(row.cover_url) : null,
+          isPublic: Boolean(row.is_public),
+          trackIds: relTracks.map((t) => String(t.track_id)),
+          gradientFrom: from,
+          gradientTo: to,
+          createdAt: String(row.created_at),
+          updatedAt: String(row.updated_at),
+        };
+      });
+
+      return {
+        favoriteIds,
+        savedTrackIds,
+        recentHistoryIds,
+        playlists,
+        storageMode: 'supabase',
+        userId,
+      };
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('Unable to load library from Supabase.');
     }
+  }
+
+  if (isSupabaseConfigured || !allowDemoMode) {
+    return {
+      favoriteIds: [],
+      savedTrackIds: [],
+      recentHistoryIds: [],
+      playlists: [],
+      storageMode: 'supabase',
+      userId: null,
+    };
   }
 
   return {
@@ -352,6 +377,7 @@ export async function saveFavoriteToggle(
 ): Promise<string[]> {
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
+    assertSupabaseTrackUuid(trackId, 'favourited in Supabase');
     if (currentlyFavorite) {
       const { error } = await supabase
         .from('favorites')
@@ -389,18 +415,31 @@ export async function saveSavedTrackToggle(
 ): Promise<string[]> {
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
+    assertSupabaseTrackUuid(trackId, 'saved to your Supabase library');
     if (currentlySaved) {
       const { error } = await supabase
         .from('saved_tracks')
         .delete()
         .eq('user_id', userId)
         .eq('track_id', trackId);
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(
+          error.message.includes('saved_tracks')
+            ? 'Saved tracks table is missing in Supabase. Run Migration 008 (20261210_008_library_saved_tracks_and_playlist_rpcs.sql) in the SQL Editor.'
+            : error.message
+        );
+      }
     } else {
       const { error } = await supabase
         .from('saved_tracks')
         .upsert({ user_id: userId, track_id: trackId }, { onConflict: 'user_id,track_id' });
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(
+          error.message.includes('saved_tracks')
+            ? 'Saved tracks table is missing in Supabase. Run Migration 008 (20261210_008_library_saved_tracks_and_playlist_rpcs.sql) in the SQL Editor.'
+            : error.message
+        );
+      }
     }
     const { data, error: fetchErr } = await supabase
       .from('saved_tracks')
@@ -563,6 +602,7 @@ export async function addTrackToPlaylistRecord(
 
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase) {
+    assertSupabaseTrackUuid(trackId, 'added to a Supabase playlist');
     const { data: rpcTracks, error: rpcErr } = await supabase.rpc('add_playlist_track', {
       p_playlist_id: playlistId,
       p_track_id: trackId,
@@ -585,9 +625,13 @@ export async function addTrackToPlaylistRecord(
 
   const nextTrackIds = [...currentTrackIds, trackId];
   const existing = readLocalPlaylists();
+  const target = existing.find((pl) => pl.id === playlistId);
+  if (target && !target.isOwner) {
+    throw new Error('Only the playlist owner can modify tracks in this playlist.');
+  }
   writeLocalPlaylists(
     existing.map((pl) =>
-      pl.id === playlistId
+      pl.id === playlistId && pl.isOwner
         ? { ...pl, trackIds: nextTrackIds, updatedAt: new Date().toISOString() }
         : pl
     )
@@ -625,9 +669,13 @@ export async function removeTrackFromPlaylistRecord(
 
   const nextTrackIds = currentTrackIds.filter((id) => id !== trackId);
   const existing = readLocalPlaylists();
+  const target = existing.find((pl) => pl.id === playlistId);
+  if (target && !target.isOwner) {
+    throw new Error('Only the playlist owner can modify tracks in this playlist.');
+  }
   writeLocalPlaylists(
     existing.map((pl) =>
-      pl.id === playlistId
+      pl.id === playlistId && pl.isOwner
         ? { ...pl, trackIds: nextTrackIds, updatedAt: new Date().toISOString() }
         : pl
     )
@@ -666,9 +714,13 @@ export async function reorderPlaylistTracksRecord(
   }
 
   const existing = readLocalPlaylists();
+  const target = existing.find((pl) => pl.id === playlistId);
+  if (target && !target.isOwner) {
+    throw new Error('Only the playlist owner can modify tracks in this playlist.');
+  }
   writeLocalPlaylists(
     existing.map((pl) =>
-      pl.id === playlistId
+      pl.id === playlistId && pl.isOwner
         ? { ...pl, trackIds: orderedTrackIds, updatedAt: new Date().toISOString() }
         : pl
     )

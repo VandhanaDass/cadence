@@ -1,12 +1,11 @@
 import { getSupabaseClient } from '@/lib/supabase';
-import { isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { isLivingRoomThemeId } from '@/lib/livingRoomThemes';
 import { SAMPLE_PARTICIPANTS, SAMPLE_ROOMS, SAMPLE_TRACKS } from '@/data/mockUiData';
-import { formatTime } from '@/services/tracksService';
+import { isUuidString, mapSupabaseTrackRecord } from '@/services/roomSyncService';
 import type {
   LivingRoomThemeId,
   PlaybackStatus,
-  PlayerTrack,
   RoomDetailData,
   RoomMemberDetail,
   RoomQueueItem,
@@ -175,6 +174,9 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
   const supabase = getSupabaseClient();
 
   if (!supabase) {
+    if (!allowDemoMode) {
+      return { rooms: [], source: 'supabase', authState };
+    }
     const customPublic = readStoredDemoRooms()
       .filter((r) => r.isActive && r.isPublic)
       .map(mapStoredDemoRoomToSummary);
@@ -197,6 +199,9 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
       .limit(30);
 
     if (error || !roomRows) {
+      if (isSupabaseConfigured || !allowDemoMode) {
+        throw new Error(error?.message || 'Unable to load listening rooms from Supabase.');
+      }
       return {
         rooms: SAMPLE_ROOMS.map(mapSampleRoomToSummary),
         source: 'sample',
@@ -286,7 +291,10 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
     });
 
     return { rooms: mapped, source: 'supabase', authState };
-  } catch {
+  } catch (err) {
+    if (isSupabaseConfigured || !allowDemoMode) {
+      throw err instanceof Error ? err : new Error('Unable to load listening rooms from Supabase.');
+    }
     return {
       rooms: SAMPLE_ROOMS.map(mapSampleRoomToSummary),
       source: 'sample',
@@ -308,6 +316,8 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
     throw new Error('Artwork URL must start with https://, http://, or /.');
   }
 
+  const validTheme = isLivingRoomThemeId(input.themeId) ? input.themeId : 'late-night';
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     const token = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
@@ -321,7 +331,7 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
       inviteCode: `DEMO-${token}`,
       maxMembers: input.maxMembers,
       initialTrackId: input.initialTrackId || SAMPLE_TRACKS[0]?.id || null,
-      themeId: isLivingRoomThemeId(input.themeId) ? input.themeId : 'late-night',
+      themeId: validTheme,
       createdAt: new Date().toISOString(),
     };
     const existing = readStoredDemoRooms();
@@ -334,7 +344,7 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
     throw new Error('Please log in to create a listening room.');
   }
 
-  const { data, error } = await supabase.rpc('create_listening_room', {
+  const basePayload = {
     p_name: name,
     p_description: description,
     p_is_public: input.isPublic,
@@ -342,7 +352,21 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
     p_initial_track_id: input.initialTrackId || null,
     p_max_members: input.maxMembers,
     p_artwork_url: artworkUrl,
+  };
+
+  let { data, error } = await supabase.rpc('create_listening_room', {
+    ...basePayload,
+    p_theme_id: validTheme,
   });
+
+  if (error && error.message.includes('p_theme_id')) {
+    const fallbackRes = await supabase.rpc('create_listening_room', basePayload);
+    data = fallbackRes.data;
+    error = fallbackRes.error;
+    if (!error && data && validTheme !== 'late-night') {
+      void updateRoomThemeRpc(String((data as Record<string, unknown>).id), validTheme).catch(() => {});
+    }
+  }
 
   if (error || !data) {
     throw new Error(error?.message || 'Unable to create listening room.');
@@ -366,10 +390,89 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
     currentTrackTitle: 'Ready to play',
     currentTrackArtist: 'Room Queue',
     playbackStatus: 'paused',
-    gradientFrom: '#7c3aed',
-    gradientTo: '#38bdf8',
+    gradientFrom: '#ec4899',
+    gradientTo: '#8b5cf6',
+    themeId: isLivingRoomThemeId(row.theme_id as string)
+      ? (row.theme_id as LivingRoomThemeId)
+      : validTheme,
     createdAt: String(row.created_at),
   };
+}
+
+export function parseRoomJoinInput(rawInput: string): {
+  kind: 'code' | 'room_id';
+  value: string;
+} | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.includes('://') || trimmed.startsWith('/')) {
+    try {
+      const parsed = new URL(
+        trimmed.startsWith('/') ? `https://cadence.local${trimmed}` : trimmed
+      );
+      const codeParam =
+        parsed.searchParams.get('code') ?? parsed.searchParams.get('invite');
+      if (codeParam?.trim()) {
+        return { kind: 'code', value: codeParam.trim().toUpperCase() };
+      }
+      const roomMatch = /\/rooms\/([^/?#]+)/i.exec(parsed.pathname);
+      if (roomMatch?.[1] && !['create', 'join'].includes(roomMatch[1].toLowerCase())) {
+        return { kind: 'room_id', value: decodeURIComponent(roomMatch[1]) };
+      }
+    } catch {
+      // fall through to direct code/ID parsing
+    }
+  }
+
+  if (isUuidString(trimmed) || trimmed.startsWith('demo-')) {
+    return { kind: 'room_id', value: trimmed };
+  }
+
+  return { kind: 'code', value: trimmed.toUpperCase() };
+}
+
+export async function joinRoomByIdOrLink(rawInput: string): Promise<string> {
+  const parsed = parseRoomJoinInput(rawInput);
+  if (!parsed) {
+    throw new Error('Please enter a Room ID, invitation code, or invitation link.');
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    if (parsed.kind === 'room_id') {
+      const customMatch = readStoredDemoRooms().find(
+        (r) => r.isActive && r.id === parsed.value
+      );
+      if (customMatch) return customMatch.id;
+      const sampleMatch = SAMPLE_ROOMS.find((r) => r.id === parsed.value);
+      if (sampleMatch) return sampleMatch.id;
+      throw new Error('Room not found or inactive.');
+    }
+    return joinRoomByInviteCode(parsed.value);
+  }
+
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes?.user) {
+    throw new Error('Please log in before joining a listening room.');
+  }
+
+  const { data, error } = await supabase.rpc('join_room_by_identifier', {
+    p_identifier: parsed.value,
+  });
+
+  if (!error && data) {
+    return String((data as Record<string, unknown>).id);
+  }
+
+  if (error && !error.message.includes('join_room_by_identifier')) {
+    throw new Error(error.message);
+  }
+
+  if (parsed.kind === 'room_id') {
+    return joinPublicRoom(parsed.value);
+  }
+  return joinRoomByInviteCode(parsed.value);
 }
 
 export async function joinRoomByInviteCode(inviteCode: string): Promise<string> {
@@ -569,8 +672,11 @@ export async function removeTrackFromRoomQueue(
 }
 
 export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
-  // Sample or local Demo preview rooms
+  // Sample or local Demo preview rooms (only permitted in Demo Mode origins)
   if (roomId.startsWith('demo-')) {
+    if (!allowDemoMode) {
+      throw new Error('Demo Listening Rooms are only available in local Demo Mode.');
+    }
     const customStored = readStoredDemoRooms().find((r) => r.id === roomId);
     if (customStored && !customStored.isActive) {
       throw new Error('This Demo Listening Room was closed by the host.');
@@ -647,7 +753,12 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
     throw new Error('Room not found or you do not have permission to access this private room.');
   }
 
-  const [membersRes, stateRes, queueRes] = await Promise.all([
+  const queueSelectExtended =
+    'id, room_id, track_id, added_by, position, status, tracks(id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info, provider, youtube_video_id, embeddable)';
+  const queueSelectBase =
+    'id, room_id, track_id, added_by, position, status, tracks(id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info)';
+
+  const [membersRes, stateRes, initialQueueRes] = await Promise.all([
     supabase
       .from('room_members')
       .select('id, room_id, user_id, role, joined_at')
@@ -655,20 +766,34 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
       .order('joined_at', { ascending: true }),
     supabase
       .from('room_state')
-      .select('room_id, current_track_id, playback_status, playback_position, server_timestamp, host_id, state_version')
+      .select('room_id, current_track_id, playback_status, playback_position, server_timestamp, host_id, updated_by, state_version')
       .eq('room_id', roomId)
       .maybeSingle(),
     supabase
       .from('room_queue')
-      .select('id, room_id, track_id, position, status, tracks(id, title, artist_name, genre, duration_seconds, artwork_url, audio_url, source_info)')
+      .select(queueSelectExtended)
       .eq('room_id', roomId)
       .eq('status', 'queued')
       .order('position', { ascending: true }),
   ]);
 
+  let queueRows = initialQueueRes.data as Array<Record<string, unknown>> | null;
+  if (initialQueueRes.error) {
+    const retry = await supabase
+      .from('room_queue')
+      .select(queueSelectBase)
+      .eq('room_id', roomId)
+      .eq('status', 'queued')
+      .order('position', { ascending: true });
+    queueRows = retry.data as Array<Record<string, unknown>> | null;
+  }
+
   const memberRows = membersRes.data ?? [];
+  const queueAdderIds = (queueRows ?? [])
+    .map((r) => (r.added_by ? String(r.added_by) : null))
+    .filter((v): v is string => Boolean(v));
   const memberUserIds = Array.from(
-    new Set([String(roomRow.host_id), ...memberRows.map((m) => String(m.user_id))])
+    new Set([String(roomRow.host_id), ...memberRows.map((m) => String(m.user_id)), ...queueAdderIds])
   );
 
   const { data: profileRows } =
@@ -709,26 +834,12 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
     };
   });
 
-  const queue: RoomQueueItem[] = (queueRes.data ?? []).map((q, idx) => {
-    const rec = q as Record<string, unknown>;
+  const queue: RoomQueueItem[] = (queueRows ?? []).map((rec, idx) => {
     const t = (rec.tracks as Record<string, unknown> | null) ?? {};
-    const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
-    const dur = Number(t.duration_seconds ?? 0);
-    const mappedTrack: PlayerTrack = {
-      id: String(t.id ?? rec.track_id),
-      title: String(t.title ?? 'Track'),
-      artist: String(t.artist_name ?? 'Artist'),
-      album: 'Queue',
-      genre: String(t.genre ?? 'Music'),
-      durationSeconds: dur,
-      duration: formatTime(dur),
-      bpm: 100,
-      artworkUrl: t.artwork_url ? String(t.artwork_url) : null,
-      audioUrl: t.audio_url ? String(t.audio_url) : '',
-      gradientFrom: from,
-      gradientTo: to,
-      sourceNote: String(t.source_info ?? 'Supabase Catalogue'),
-    };
+    const pair = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
+    const mappedTrack = mapSupabaseTrackRecord(t, String(rec.track_id), pair);
+    const addedById = rec.added_by ? String(rec.added_by) : null;
+    const adderProf = addedById ? profileMap.get(addedById) : undefined;
     return {
       id: String(rec.id),
       roomId: String(rec.room_id),
@@ -736,6 +847,9 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
       track: mappedTrack,
       position: Number(rec.position ?? idx),
       status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
+      addedBy: addedById,
+      addedByName: adderProf?.displayName,
+      addedByUsername: adderProf?.username,
     };
   });
 

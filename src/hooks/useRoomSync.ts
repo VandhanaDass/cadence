@@ -11,9 +11,11 @@ import {
 import { isLivingRoomThemeId } from '@/lib/livingRoomThemes';
 import {
   advanceRoomQueueRpc,
+  ensureTrackUuidInSupabase,
   fetchLatestRoomSyncSnapshot,
   fetchServerClockOffsetMs,
   fetchTrackByIdFromSupabase,
+  playNextRoomQueueRpc,
   pushRoomPlaybackState,
   reorderRoomQueueRpc,
 } from '@/services/roomSyncService';
@@ -31,17 +33,23 @@ interface UseRoomSyncOptions {
   initialState: RoomState | null;
   initialQueue: RoomQueueItem[];
   initialThemeId?: LivingRoomThemeId;
-  source: 'supabase' | 'sample';
+  source: 'supabase' | 'sample' | 'loading';
   canControlPlayback: boolean;
   hostUserId: string;
   currentUserId: string | null;
+  currentUserName?: string;
   hostOnlineInPresence: boolean;
   onRefreshRoom?: () => Promise<void>;
 }
 
+interface DemoQueueEntry {
+  trackId: string;
+  addedByName?: string;
+}
+
 interface DemoStoredSnapshot {
   state: RoomState;
-  queueIds: string[];
+  queueIds: Array<string | DemoQueueEntry>;
   themeId?: LivingRoomThemeId;
   hostHeartbeatMs: number;
 }
@@ -53,12 +61,14 @@ function getDemoStateKey(roomId: string) {
 }
 
 function buildDemoQueueItems(
-  queueIds: string[],
+  queueIds: Array<string | DemoQueueEntry>,
   catalog: PlayerTrack[],
   roomId: string
 ): RoomQueueItem[] {
   const items: RoomQueueItem[] = [];
-  queueIds.forEach((id, idx) => {
+  queueIds.forEach((entry, idx) => {
+    const id = typeof entry === 'string' ? entry : entry.trackId;
+    const addedByName = typeof entry === 'string' ? undefined : entry.addedByName;
     const t = catalog.find((c) => c.id === id);
     if (t) {
       items.push({
@@ -68,10 +78,18 @@ function buildDemoQueueItems(
         track: t,
         position: idx,
         status: 'queued',
+        addedByName,
       });
     }
   });
   return items;
+}
+
+function serializeDemoQueue(items: RoomQueueItem[]): DemoQueueEntry[] {
+  return items.map((q) => ({
+    trackId: q.trackId,
+    addedByName: q.addedByName,
+  }));
 }
 
 export function useRoomSync({
@@ -83,6 +101,7 @@ export function useRoomSync({
   canControlPlayback,
   hostUserId,
   currentUserId,
+  currentUserName = 'Member',
   hostOnlineInPresence,
   onRefreshRoom,
 }: UseRoomSyncOptions) {
@@ -93,10 +112,13 @@ export function useRoomSync({
     syncApplyState,
     syncSeekOnly,
     getAudioPosition,
+    setRoomEndedHandler,
   } = usePlayer();
 
   const [roomState, setRoomState] = useState<RoomState | null>(initialState);
   const [queue, setQueue] = useState<RoomQueueItem[]>(initialQueue);
+  const [queueHydrated, setQueueHydrated] = useState(initialQueue.length > 0);
+  const displayQueue = queueHydrated ? queue : initialQueue;
   const [themeOverride, setThemeOverride] = useState<LivingRoomThemeId | null>(null);
   const themeId: LivingRoomThemeId = themeOverride ?? initialThemeId;
   const [activeTrack, setActiveTrack] = useState<PlayerTrack | null>(
@@ -122,6 +144,7 @@ export function useRoomSync({
   const demoChannelRef = useRef<BroadcastChannel | null>(null);
   const isBufferingRef = useRef<boolean>(isAudioBuffering);
   const canControlRef = useRef<boolean>(canControlPlayback);
+  const hydratedSourceRef = useRef<string | null>(null);
 
   useEffect(() => {
     isBufferingRef.current = isAudioBuffering;
@@ -136,11 +159,36 @@ export function useRoomSync({
   }, [roomState]);
 
   useEffect(() => {
-    if (!roomStateRef.current && initialState) {
-      roomStateRef.current = initialState;
-      lastVersionRef.current = Math.max(lastVersionRef.current, initialState.version);
+    const key = `${roomId}:${source}`;
+    if (source === 'loading') {
+      hydratedSourceRef.current = null;
+      return;
     }
-  }, [initialState]);
+    if (hydratedSourceRef.current !== key) {
+      hydratedSourceRef.current = key;
+      if (initialState) {
+        setRoomState(initialState);
+        roomStateRef.current = initialState;
+        lastVersionRef.current = Math.max(lastVersionRef.current, initialState.version);
+      }
+      if (initialQueue.length > 0) {
+        setQueue(initialQueue);
+        setQueueHydrated(true);
+      }
+      const resolvedInitTrack =
+        (initialState?.currentTrackId
+          ? catalog.find((t) => t.id === initialState.currentTrackId) ??
+            initialQueue.find((q) => q.trackId === initialState.currentTrackId)?.track
+          : null) ??
+        initialQueue[0]?.track ??
+        null;
+      if (resolvedInitTrack) {
+        setActiveTrack(resolvedInitTrack);
+        activeTrackRef.current = resolvedInitTrack;
+      }
+      setSyncStatus(source === 'sample' ? 'demo_sync' : 'connecting');
+    }
+  }, [catalog, initialQueue, initialState, roomId, source]);
 
   useEffect(() => {
     setThemeOverride(null);
@@ -196,12 +244,14 @@ export function useRoomSync({
 
   // Refetch full room state & queue on late join or reconnect
   const resyncFromBackend = useCallback(async () => {
+    if (source === 'loading') return;
     if (source === 'sample') {
       try {
         const raw = window.localStorage.getItem(getDemoStateKey(roomId));
         if (raw) {
           const parsed = JSON.parse(raw) as DemoStoredSnapshot;
           setQueue(buildDemoQueueItems(parsed.queueIds, catalog, roomId));
+          setQueueHydrated(true);
           if (isLivingRoomThemeId(parsed.themeId)) {
             setThemeOverride(parsed.themeId);
           }
@@ -220,6 +270,7 @@ export function useRoomSync({
       serverOffsetMsRef.current = await fetchServerClockOffsetMs();
       const snapshot = await fetchLatestRoomSyncSnapshot(roomId, catalog);
       setQueue(snapshot.queue);
+      setQueueHydrated(true);
       if (snapshot.state) {
         await applyAuthoritativeSnapshot(snapshot.state, snapshot.currentTrack, true);
       }
@@ -233,6 +284,9 @@ export function useRoomSync({
 
   // Subscribe to Supabase Realtime Broadcast + Postgres Changes OR Demo BroadcastChannel
   useEffect(() => {
+    if (source === 'loading') {
+      return;
+    }
     if (source === 'sample') {
       setSyncStatus('demo_sync');
       const bc =
@@ -246,7 +300,7 @@ export function useRoomSync({
       const handleMessage = (event: MessageEvent) => {
         const msg = event.data as
           | { type: 'playback_sync'; payload: RoomState }
-          | { type: 'queue_sync'; queueIds: string[] }
+          | { type: 'queue_sync'; queueIds: Array<string | DemoQueueEntry> }
           | { type: 'theme_sync'; themeId: LivingRoomThemeId }
           | { type: 'host_heartbeat'; ts: number }
           | { type: 'host_disconnected' };
@@ -480,27 +534,28 @@ export function useRoomSync({
   const effectiveStatus: SyncConnectionStatus =
     isAudioBuffering
       ? 'buffering'
-      : source === 'supabase' && syncStatus === 'synced' && !hostOnlineInPresence && !canControlPlayback
+      : source === 'supabase' && syncStatus === 'synced' && !hostOnlineInPresence && currentUserId !== hostUserId
         ? 'host_disconnected'
         : syncStatus;
 
-  // Broadcast & persist authoritative state update (Host / Moderator only)
+  // Persist & broadcast server-ordered state update (deterministic across simultaneous room actions)
   const commitPlaybackChange = useCallback(
     async (
       nextTrackId: string | null,
       nextStatus: RoomState['status'],
       nextPositionSeconds: number,
-      action: PlaybackSyncEvent['action']
+      action: PlaybackSyncEvent['action'],
+      resolvedTrack?: PlayerTrack | null
     ) => {
       if (!canControlPlayback) {
-        setSyncError('Only the room host or an authorized moderator can control playback.');
+        setSyncError('Only active room members can control playback.');
         return;
       }
 
       setSyncError(null);
-      const currentVer = roomStateRef.current?.version;
 
       if (source === 'sample') {
+        const currentVer = roomStateRef.current?.version;
         let storedVer = 0;
         let storedTheme: LivingRoomThemeId | undefined;
         try {
@@ -526,23 +581,23 @@ export function useRoomSync({
         };
         const snap: DemoStoredSnapshot = {
           state: nextState,
-          queueIds: queue.map((q) => q.trackId),
+          queueIds: serializeDemoQueue(queue),
           themeId: storedTheme ?? themeId,
           hostHeartbeatMs: Date.now(),
         };
         window.localStorage.setItem(getDemoStateKey(roomId), JSON.stringify(snap));
         demoChannelRef.current?.postMessage({ type: 'playback_sync', payload: nextState });
-        await applyAuthoritativeSnapshot(nextState);
+        await applyAuthoritativeSnapshot(nextState, resolvedTrack);
         return;
       }
 
       try {
+        // Omit expectedVersion so PostgreSQL FOR UPDATE serializes simultaneous room edits deterministically
         const updated = await pushRoomPlaybackState(
           roomId,
           nextTrackId,
           nextStatus,
-          nextPositionSeconds,
-          currentVer
+          nextPositionSeconds
         );
 
         const broadcastPayload: PlaybackSyncEvent = {
@@ -563,7 +618,7 @@ export function useRoomSync({
           payload: broadcastPayload,
         });
 
-        await applyAuthoritativeSnapshot(updated);
+        await applyAuthoritativeSnapshot(updated, resolvedTrack);
       } catch (err) {
         setSyncError(err instanceof Error ? err.message : 'Failed to update shared playback.');
         await resyncFromBackend();
@@ -583,36 +638,49 @@ export function useRoomSync({
   );
 
   const hostPlay = useCallback(async () => {
-    const trackId = roomStateRef.current?.currentTrackId ?? activeTrackRef.current?.id ?? catalog[0]?.id ?? null;
+    const fallback = activeTrackRef.current ?? catalog[0] ?? null;
+    const rawTrackId = roomStateRef.current?.currentTrackId ?? fallback?.id ?? null;
     const pos = getAudioPosition() || roomStateRef.current?.positionSeconds || 0;
-    await commitPlaybackChange(trackId, 'playing', pos, 'play');
-  }, [catalog, commitPlaybackChange, getAudioPosition]);
+    const resolvedId =
+      source === 'supabase' && fallback && rawTrackId === fallback.id
+        ? await ensureTrackUuidInSupabase(fallback)
+        : rawTrackId;
+    await commitPlaybackChange(resolvedId, 'playing', pos, 'play', fallback);
+  }, [catalog, commitPlaybackChange, getAudioPosition, source]);
 
   const hostPause = useCallback(async () => {
     const trackId = roomStateRef.current?.currentTrackId ?? activeTrackRef.current?.id ?? null;
     const pos = getAudioPosition();
-    await commitPlaybackChange(trackId, 'paused', pos, 'pause');
+    await commitPlaybackChange(trackId, 'paused', pos, 'pause', activeTrackRef.current);
   }, [commitPlaybackChange, getAudioPosition]);
 
   const hostSeek = useCallback(
     async (seconds: number) => {
       const trackId = roomStateRef.current?.currentTrackId ?? activeTrackRef.current?.id ?? null;
       const status = roomStateRef.current?.status ?? 'paused';
-      await commitPlaybackChange(trackId, status, seconds, 'seek');
+      await commitPlaybackChange(trackId, status, seconds, 'seek', activeTrackRef.current);
     },
     [commitPlaybackChange]
   );
 
   const hostChangeTrack = useCallback(
     async (track: PlayerTrack) => {
-      await commitPlaybackChange(track.id, 'playing', 0, 'track_change');
+      try {
+        const resolvedId =
+          source === 'sample' ? track.id : await ensureTrackUuidInSupabase(track);
+        const persistedTrack =
+          source === 'sample' ? track : { ...track, id: resolvedId };
+        await commitPlaybackChange(resolvedId, 'playing', 0, 'track_change', persistedTrack);
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to switch room track.');
+      }
     },
-    [commitPlaybackChange]
+    [commitPlaybackChange, source]
   );
 
   const hostNextTrack = useCallback(async () => {
     if (!canControlPlayback) {
-      setSyncError('Only the room host or an authorized moderator can skip tracks.');
+      setSyncError('Only active room members can skip tracks.');
       return;
     }
 
@@ -621,7 +689,7 @@ export function useRoomSync({
       const idx = list.findIndex((t) => t.id === activeTrackRef.current?.id);
       const next = list[(idx + 1) % list.length];
       if (next) {
-        await commitPlaybackChange(next.id, 'playing', 0, 'track_change');
+        await commitPlaybackChange(next.id, 'playing', 0, 'track_change', next);
       }
       return;
     }
@@ -658,7 +726,7 @@ export function useRoomSync({
 
   const hostPreviousTrack = useCallback(async () => {
     if (!canControlPlayback) {
-      setSyncError('Only the room host or an authorized moderator can control playback.');
+      setSyncError('Only active room members can control playback.');
       return;
     }
     if (getAudioPosition() > 3) {
@@ -669,59 +737,145 @@ export function useRoomSync({
     const idx = list.findIndex((t) => t.id === activeTrackRef.current?.id);
     const prev = list[(idx - 1 + list.length) % list.length];
     if (prev) {
-      await commitPlaybackChange(prev.id, 'playing', 0, 'track_change');
+      await hostChangeTrack(prev);
     }
-  }, [canControlPlayback, catalog, commitPlaybackChange, getAudioPosition, hostSeek, queue]);
+  }, [canControlPlayback, catalog, getAudioPosition, hostChangeTrack, hostSeek, queue]);
 
   const broadcastDemoQueue = useCallback(
-    (nextQueueIds: string[]) => {
-      setQueue(buildDemoQueueItems(nextQueueIds, catalog, roomId));
+    (nextEntries: Array<string | DemoQueueEntry>) => {
+      setQueue(buildDemoQueueItems(nextEntries, catalog, roomId));
       const raw = window.localStorage.getItem(getDemoStateKey(roomId));
       const snap: DemoStoredSnapshot = raw
-        ? { ...(JSON.parse(raw) as DemoStoredSnapshot), queueIds: nextQueueIds }
+        ? { ...(JSON.parse(raw) as DemoStoredSnapshot), queueIds: nextEntries }
         : {
             state: roomStateRef.current!,
-            queueIds: nextQueueIds,
+            queueIds: nextEntries,
             hostHeartbeatMs: Date.now(),
           };
       window.localStorage.setItem(getDemoStateKey(roomId), JSON.stringify(snap));
-      demoChannelRef.current?.postMessage({ type: 'queue_sync', queueIds: nextQueueIds });
+      demoChannelRef.current?.postMessage({ type: 'queue_sync', queueIds: nextEntries });
     },
     [catalog, roomId]
   );
 
   const hostAddQueueTrack = useCallback(
-    async (trackId: string) => {
+    async (trackOrId: string | PlayerTrack) => {
       if (!canControlPlayback) {
-        setSyncError('Only host or moderator can manage the room queue.');
+        setSyncError('Only active room members can manage the room queue.');
+        return;
+      }
+      const trackObj =
+        typeof trackOrId === 'string'
+          ? catalog.find((c) => c.id === trackOrId) ?? null
+          : trackOrId;
+
+      if (source === 'sample') {
+        const id = trackObj?.id ?? (typeof trackOrId === 'string' ? trackOrId : '');
+        if (!id) return;
+        const nextEntries = [
+          ...serializeDemoQueue(queue),
+          { trackId: id, addedByName: currentUserName },
+        ];
+        broadcastDemoQueue(nextEntries);
+        return;
+      }
+
+      try {
+        const trackUuid = trackObj
+          ? await ensureTrackUuidInSupabase(trackObj)
+          : String(trackOrId);
+        await addTrackToRoomQueue(roomId, trackUuid);
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'queue_sync',
+          payload: { roomId },
+        });
+        await resyncFromBackend();
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to add track to room queue.');
+      }
+    },
+    [broadcastDemoQueue, canControlPlayback, catalog, currentUserName, queue, resyncFromBackend, roomId, source]
+  );
+
+  const hostPlayNextQueueItem = useCallback(
+    async (item: RoomQueueItem) => {
+      if (!canControlPlayback) {
+        setSyncError('Only active room members can manage the room queue.');
         return;
       }
       if (source === 'sample') {
-        const nextIds = [...queue.map((q) => q.trackId), trackId];
-        broadcastDemoQueue(nextIds);
+        const remaining = queue.filter((q) => q.id !== item.id);
+        broadcastDemoQueue(serializeDemoQueue([item, ...remaining]));
         return;
       }
-      await addTrackToRoomQueue(roomId, trackId);
-      await channelRef.current?.send({ type: 'broadcast', event: 'queue_sync', payload: { roomId } });
-      await resyncFromBackend();
+      try {
+        await playNextRoomQueueRpc(roomId, { queueItemId: item.id });
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'queue_sync',
+          payload: { roomId },
+        });
+        await resyncFromBackend();
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to move track to Play Next.');
+      }
     },
     [broadcastDemoQueue, canControlPlayback, queue, resyncFromBackend, roomId, source]
+  );
+
+  const hostPlayNextTrack = useCallback(
+    async (track: PlayerTrack) => {
+      if (!canControlPlayback) {
+        setSyncError('Only active room members can manage the room queue.');
+        return;
+      }
+      if (source === 'sample') {
+        const nextEntries = [
+          { trackId: track.id, addedByName: currentUserName },
+          ...serializeDemoQueue(queue),
+        ];
+        broadcastDemoQueue(nextEntries);
+        return;
+      }
+      try {
+        const trackUuid = await ensureTrackUuidInSupabase(track);
+        await playNextRoomQueueRpc(roomId, { trackId: trackUuid });
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'queue_sync',
+          payload: { roomId },
+        });
+        await resyncFromBackend();
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to queue track as Play Next.');
+      }
+    },
+    [broadcastDemoQueue, canControlPlayback, currentUserName, queue, resyncFromBackend, roomId, source]
   );
 
   const hostRemoveQueueItem = useCallback(
     async (queueItemId: string) => {
       if (!canControlPlayback) {
-        setSyncError('Only host or moderator can manage the room queue.');
+        setSyncError('Only active room members can manage the room queue.');
         return;
       }
       if (source === 'sample') {
-        const nextIds = queue.filter((q) => q.id !== queueItemId).map((q) => q.trackId);
-        broadcastDemoQueue(nextIds);
+        const nextEntries = serializeDemoQueue(queue.filter((q) => q.id !== queueItemId));
+        broadcastDemoQueue(nextEntries);
         return;
       }
-      await removeTrackFromRoomQueue(roomId, queueItemId);
-      await channelRef.current?.send({ type: 'broadcast', event: 'queue_sync', payload: { roomId } });
-      await resyncFromBackend();
+      try {
+        await removeTrackFromRoomQueue(roomId, queueItemId);
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'queue_sync',
+          payload: { roomId },
+        });
+        await resyncFromBackend();
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to remove track from queue.');
+      }
     },
     [broadcastDemoQueue, canControlPlayback, queue, resyncFromBackend, roomId, source]
   );
@@ -729,7 +883,7 @@ export function useRoomSync({
   const hostMoveQueueItem = useCallback(
     async (index: number, direction: 'up' | 'down') => {
       if (!canControlPlayback) {
-        setSyncError('Only host or moderator can reorder the room queue.');
+        setSyncError('Only active room members can reorder the room queue.');
         return;
       }
       const target = direction === 'up' ? index - 1 : index + 1;
@@ -739,19 +893,51 @@ export function useRoomSync({
       reordered.splice(target, 0, moved);
 
       if (source === 'sample') {
-        broadcastDemoQueue(reordered.map((q) => q.trackId));
+        broadcastDemoQueue(serializeDemoQueue(reordered));
         return;
       }
 
       setQueue(reordered);
-      await reorderRoomQueueRpc(
-        roomId,
-        reordered.map((q) => q.id)
-      );
-      await channelRef.current?.send({ type: 'broadcast', event: 'queue_sync', payload: { roomId } });
+      try {
+        await reorderRoomQueueRpc(
+          roomId,
+          reordered.map((q) => q.id)
+        );
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'queue_sync',
+          payload: { roomId },
+        });
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Unable to reorder queue.');
+        await resyncFromBackend();
+      }
     },
-    [broadcastDemoQueue, canControlPlayback, queue, roomId, source]
+    [broadcastDemoQueue, canControlPlayback, queue, resyncFromBackend, roomId, source]
   );
+
+  // Auto-advance room queue cleanly on track end without duplicate RPC storms across peers
+  useEffect(() => {
+    setRoomEndedHandler(() => {
+      if (!canControlPlayback) return;
+      const isAuthoritative =
+        source === 'sample' ||
+        currentUserId === hostUserId ||
+        (!hostOnlineInPresence && roomStateRef.current?.updatedBy === currentUserId);
+      if (isAuthoritative) {
+        void hostNextTrack();
+      }
+    });
+    return () => setRoomEndedHandler(null);
+  }, [
+    canControlPlayback,
+    currentUserId,
+    hostNextTrack,
+    hostOnlineInPresence,
+    hostUserId,
+    setRoomEndedHandler,
+    source,
+  ]);
 
   const hostChangeTheme = useCallback(
     async (nextThemeId: LivingRoomThemeId) => {
@@ -794,7 +980,7 @@ export function useRoomSync({
 
   return {
     roomState,
-    queue,
+    queue: displayQueue,
     themeId,
     activeTrack,
     syncStatus: effectiveStatus,
@@ -808,6 +994,8 @@ export function useRoomSync({
     hostNextTrack,
     hostPreviousTrack,
     hostAddQueueTrack,
+    hostPlayNextQueueItem,
+    hostPlayNextTrack,
     hostRemoveQueueItem,
     hostMoveQueueItem,
     hostChangeTheme,

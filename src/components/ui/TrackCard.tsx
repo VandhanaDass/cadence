@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Bookmark, Check, Heart, ListPlus, Pause, Play, Plus } from 'lucide-react';
+import { Tilt3DCard } from '@/components/motion/MotionPrimitives';
 import { useLibrary } from '@/context/LibraryContext';
 import { usePlayer } from '@/context/PlayerContext';
 import type { PlayerTrack } from '@/types';
@@ -24,6 +25,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   } = useLibrary();
 
   const [queued, setQueued] = useState(false);
+  const [heartPopped, setHeartPopped] = useState(false);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [addedToPlaylistName, setAddedToPlaylistName] = useState<string | null>(null);
 
@@ -32,6 +34,15 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   const liked = isFavorite(track.id);
   const saved = isSavedTrack(track.id);
   const ownedPlaylists = playlists.filter((p) => p.isOwner);
+
+  async function handleHeartClick() {
+    const wasLiked = liked;
+    await toggleFavorite(track.id);
+    if (!wasLiked) {
+      setHeartPopped(true);
+      setTimeout(() => setHeartPopped(false), 420);
+    }
+  }
 
   function handleQueueClick() {
     addToQueue(track);
@@ -130,16 +141,16 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
 
           <button
             type="button"
-            onClick={() => void toggleFavorite(track.id)}
+            onClick={() => void handleHeartClick()}
             aria-label={liked ? `Remove ${track.title} from favourites` : `Add ${track.title} to favourites`}
             aria-pressed={liked}
-            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 cursor-pointer ${
               liked
-                ? 'border-fuchsia-400/35 bg-fuchsia-500/15 text-fuchsia-400'
+                ? 'border-pink-400/40 bg-pink-500/15 text-pink-500'
                 : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
             }`}
           >
-            <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
+            <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''} ${heartPopped ? 'animate-pop-heart' : ''}`} />
           </button>
 
           <div className="relative">
@@ -195,111 +206,114 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   }
 
   return (
-    <article
-      className={`cadence-surface group relative flex min-w-0 flex-col rounded-3xl p-4 shadow-[var(--cadence-shadow-sm)] transition-all duration-300 hover:-translate-y-1 ${
-        isCurrent
-          ? 'border-[var(--cadence-accent-primary)] ring-1 ring-[var(--cadence-accent-soft-border)]'
-          : 'hover:border-[var(--cadence-accent-soft-border)]'
-      }`}
-    >
-      <div className="relative">
-        <ArtworkCover
-          from={track.gradientFrom}
-          to={track.gradientTo}
-          src={track.artworkUrl}
-          label={track.title}
-          size="lg"
-        />
-        <button
-          type="button"
-          onClick={() => playTrack(track)}
-          aria-label={isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-          className="absolute bottom-3 right-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#060812] shadow-lg transition duration-200 hover:scale-105 cursor-pointer"
-        >
-          {isThisPlaying ? (
-            <Pause className="h-4 w-4 fill-current" />
-          ) : (
-            <Play className="h-4 w-4 fill-current ml-0.5" />
-          )}
-        </button>
-      </div>
-
-      <div className="mt-4 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">
-              {track.title}
-            </h3>
-            {isThisPlaying && <EqualizerBars active className="shrink-0" />}
-          </div>
-          <p className="truncate text-xs text-[var(--cadence-text-muted)]">{track.artist}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+    <Tilt3DCard className="rounded-3xl">
+      <article
+        className={`cadence-surface group relative flex min-w-0 flex-col rounded-3xl p-4 shadow-[var(--cadence-shadow-sm)] transition-all duration-300 hover:border-[var(--cadence-accent-soft-border)] hover:shadow-[var(--cadence-shadow-card)] ${
+          isCurrent
+            ? 'border-[var(--cadence-accent-primary)] ring-1 ring-[var(--cadence-accent-soft-border)]'
+            : ''
+        }`}
+      >
+        <div className="relative">
+          <ArtworkCover
+            from={track.gradientFrom}
+            to={track.gradientTo}
+            src={track.artworkUrl}
+            label={track.title}
+            size="lg"
+            zoomOnHover
+          />
           <button
             type="button"
-            onClick={() => void toggleSavedTrack(track.id)}
-            aria-label={saved ? `Remove ${track.title} from library` : `Save ${track.title} to library`}
-            aria-pressed={saved}
-            title={saved ? 'Remove from library' : 'Save to library'}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
-              saved
-                ? 'border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-accent-primary)]'
-                : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
-            }`}
+            onClick={() => playTrack(track)}
+            aria-label={isThisPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+            className="absolute bottom-3 right-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-pink-600 shadow-lg shadow-pink-500/20 transition duration-200 hover:scale-110 active:scale-95 cursor-pointer"
           >
-            <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void toggleFavorite(track.id)}
-            aria-label={liked ? `Remove ${track.title} from favourites` : `Add ${track.title} to favourites`}
-            aria-pressed={liked}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition cursor-pointer ${
-              liked
-                ? 'border-fuchsia-400/35 bg-fuchsia-500/15 text-fuchsia-400'
-                : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
-            }`}
-          >
-            <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-4 flex items-center justify-between border-t border-[var(--cadence-divider)] pt-3">
-        <Badge variant="slate">{track.genre}</Badge>
-        <div className="flex items-center gap-1.5 text-xs text-[var(--cadence-text-muted)]">
-          <span className="font-mono mr-1">{track.duration}</span>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setPlaylistMenuOpen((prev) => !prev)}
-              aria-label={`Add ${track.title} to playlist`}
-              title={addedToPlaylistName ? `Added to ${addedToPlaylistName}` : 'Add to playlist'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-secondary)] transition hover:text-[var(--cadence-text)] cursor-pointer"
-            >
-              {addedToPlaylistName ? (
-                <Check className="h-3.5 w-3.5 text-[var(--cadence-success)]" />
-              ) : (
-                <ListPlus className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {playlistDropdown}
-          </div>
-          <button
-            type="button"
-            onClick={handleQueueClick}
-            aria-label={`Add ${track.title} to queue`}
-            title="Add to queue"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-secondary)] transition hover:text-[var(--cadence-text)] cursor-pointer"
-          >
-            {queued ? (
-              <Check className="h-3.5 w-3.5 text-[var(--cadence-success)]" />
+            {isThisPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Plus className="h-3.5 w-3.5" />
+              <Play className="h-4 w-4 fill-current ml-0.5" />
             )}
           </button>
         </div>
-      </div>
-    </article>
+
+        <div className="mt-4 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">
+                {track.title}
+              </h3>
+              {isThisPlaying && <EqualizerBars active className="shrink-0" />}
+            </div>
+            <p className="truncate text-xs text-[var(--cadence-text-muted)]">{track.artist}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void toggleSavedTrack(track.id)}
+              aria-label={saved ? `Remove ${track.title} from library` : `Save ${track.title} to library`}
+              aria-pressed={saved}
+              title={saved ? 'Remove from library' : 'Save to library'}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition active:scale-90 cursor-pointer ${
+                saved
+                  ? 'border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-accent-primary)]'
+                  : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
+              }`}
+            >
+              <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleHeartClick()}
+              aria-label={liked ? `Remove ${track.title} from favourites` : `Add ${track.title} to favourites`}
+              aria-pressed={liked}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition active:scale-90 cursor-pointer ${
+                liked
+                  ? 'border-pink-400/40 bg-pink-500/15 text-pink-500'
+                  : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''} ${heartPopped ? 'animate-pop-heart' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between border-t border-[var(--cadence-divider)] pt-3">
+          <Badge variant="slate">{track.genre}</Badge>
+          <div className="flex items-center gap-1.5 text-xs text-[var(--cadence-text-muted)]">
+            <span className="font-mono mr-1">{track.duration}</span>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPlaylistMenuOpen((prev) => !prev)}
+                aria-label={`Add ${track.title} to playlist`}
+                title={addedToPlaylistName ? `Added to ${addedToPlaylistName}` : 'Add to playlist'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-secondary)] transition hover:text-[var(--cadence-text)] active:scale-90 cursor-pointer"
+              >
+                {addedToPlaylistName ? (
+                  <Check className="h-3.5 w-3.5 text-[var(--cadence-success)]" />
+                ) : (
+                  <ListPlus className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {playlistDropdown}
+            </div>
+            <button
+              type="button"
+              onClick={handleQueueClick}
+              aria-label={`Add ${track.title} to queue`}
+              title="Add to queue"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-secondary)] transition hover:text-[var(--cadence-text)] active:scale-90 cursor-pointer"
+            >
+              {queued ? (
+                <Check className="h-3.5 w-3.5 text-[var(--cadence-success)] animate-pop-heart" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+      </article>
+    </Tilt3DCard>
   );
 }

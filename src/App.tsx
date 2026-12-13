@@ -1,6 +1,8 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
+import { LinkButton } from './components/common/Button';
+import { MusicLoader } from './components/common/MusicLoader';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LibraryProvider } from './context/LibraryContext';
 import { PlayerProvider } from './context/PlayerContext';
@@ -77,21 +79,19 @@ const WatchPartyPage = lazy(() =>
 
 function RouteLoader() {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center">
-      <div className="flex items-center gap-2.5 text-xs font-medium text-slate-300">
-        <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
-        <span>Loading view...</span>
-      </div>
+    <div className="flex min-h-[40vh] items-center justify-center px-4">
+      <MusicLoader variant="vinyl" label="Loading Cadence..." />
     </div>
   );
 }
 
 /**
  * Protects private account/creation routes when Supabase Auth is configured.
- * Allows local demo exploration when Supabase .env is not yet configured.
+ * Allows local Demo Mode only on local development origins; blocks unconfigured
+ * non-local production deployments with an explicit configuration error.
  */
-function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { authStatus } = useAuth();
+export function ProtectedRoute({ children }: { children: ReactNode }) {
+  const { authStatus, isDemoMode, configError } = useAuth();
   const location = useLocation();
 
   if (authStatus === 'loading') {
@@ -104,6 +104,36 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
         to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}
         replace
       />
+    );
+  }
+
+  if (authStatus === 'unconfigured' && !isDemoMode) {
+    return (
+      <div className="mx-auto flex min-h-[55vh] max-w-xl items-center justify-center px-4 py-12">
+        <div
+          role="alert"
+          className="glass-panel w-full space-y-4 rounded-3xl border border-[var(--cadence-error-border)] p-6 text-center shadow-[var(--cadence-shadow-elevated)]"
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--cadence-error-bg)] text-[var(--cadence-error)]">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-[var(--cadence-text)]">
+            Authentication Configuration Required
+          </h1>
+          <p className="text-xs leading-relaxed text-[var(--cadence-text-secondary)]">
+            {configError ??
+              'Supabase authentication environment variables (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) are missing in this production deployment.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <LinkButton to="/" variant="secondary" size="sm">
+              Return Home
+            </LinkButton>
+            <LinkButton to="/discover" variant="primary" size="sm">
+              Browse Public Discovery
+            </LinkButton>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -256,8 +286,22 @@ export function App() {
                               </ProtectedRoute>
                             }
                           />
-                          <Route path="/rooms/join" element={<JoinRoomPage />} />
-                          <Route path="/rooms/:roomId" element={<ListeningRoomPage />} />
+                          <Route
+                            path="/rooms/join"
+                            element={
+                              <ProtectedRoute>
+                                <JoinRoomPage />
+                              </ProtectedRoute>
+                            }
+                          />
+                          <Route
+                            path="/rooms/:roomId"
+                            element={
+                              <ProtectedRoute>
+                                <ListeningRoomPage />
+                              </ProtectedRoute>
+                            }
+                          />
                           <Route path="/watch" element={<WatchPartyPage />} />
                           <Route path="/watch/:partyId" element={<WatchPartyPage />} />
                         </Route>

@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabase';
+import { isUuidString } from '@/services/roomSyncService';
 import type {
   AppNotification,
   ChatMessage,
@@ -7,10 +8,11 @@ import type {
 
 export const REACTION_PRESETS = [
   { emoji: '❤️', label: 'Love' },
-  { emoji: '😂', label: 'Laugh' },
-  { emoji: '🔥', label: 'Fire' },
-  { emoji: '👏', label: 'Clap' },
   { emoji: '🎵', label: 'Music' },
+  { emoji: '🔥', label: 'Fire' },
+  { emoji: '✨', label: 'Sparkle' },
+  { emoji: '😂', label: 'Laugh' },
+  { emoji: '👏', label: 'Clap' },
   { emoji: '👍', label: 'Like' },
 ] as const;
 
@@ -92,16 +94,28 @@ export async function sendRoomMessageRpc(roomId: string, content: string): Promi
     throw new Error(error?.message || 'Could not send message.');
   }
 
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('display_name, username, avatar_url')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  const fallbackName =
+    (user.user_metadata?.display_name as string | undefined) ||
+    user.email?.split('@')[0] ||
+    'You';
+  const fallbackUsername =
+    (user.user_metadata?.username as string | undefined) ||
+    user.email?.split('@')[0] ||
+    'you';
+
   return {
     id: String(data.id),
     roomId: String(data.room_id),
     userId: user.id,
-    senderName:
-      (user.user_metadata?.display_name as string | undefined) ||
-      user.email?.split('@')[0] ||
-      'You',
-    senderUsername: user.email?.split('@')[0] || 'you',
-    avatarUrl: null,
+    senderName: String(profile?.display_name ?? fallbackName),
+    senderUsername: String(profile?.username ?? fallbackUsername),
+    avatarUrl: profile?.avatar_url ? String(profile.avatar_url) : null,
     content: String(data.content),
     type: 'message',
     createdAt: String(data.created_at),
@@ -120,10 +134,12 @@ export async function persistRoomReaction(
   const user = userRes?.user;
   if (!user) throw new Error('Please log in to react.');
 
+  const safeTrackId = isUuidString(trackId) ? trackId! : null;
+
   const { error } = await supabase.from('reactions').insert({
     room_id: roomId,
     user_id: user.id,
-    track_id: trackId ?? null,
+    track_id: safeTrackId,
     emoji,
   });
 

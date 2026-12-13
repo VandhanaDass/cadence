@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { AlertTriangle, Inbox, RefreshCw } from 'lucide-react';
 import { Button } from '../common/Button';
+import { MusicLoader } from '../common/MusicLoader';
 import { SkeletonCard } from './Skeleton';
 
 export type UiPreviewState = 'ready' | 'loading' | 'empty' | 'error';
@@ -39,16 +40,23 @@ export function UiStatePreviewBar({
   );
 }
 
-export function LoadingGrid({ count = 3 }: { count?: number }) {
+export function LoadingGrid({
+  count = 3,
+  loaderLabel = 'Tuning Cadence...',
+}: {
+  count?: number;
+  loaderLabel?: string;
+}) {
   return (
-    <div
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      aria-busy="true"
-      aria-label="Loading content"
-    >
-      {Array.from({ length: count }).map((_, idx) => (
-        <SkeletonCard key={idx} />
-      ))}
+    <div className="space-y-5" aria-busy="true" aria-label="Loading content">
+      <div className="flex justify-center">
+        <MusicLoader variant="notes" label={loaderLabel} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: count }).map((_, idx) => (
+          <SkeletonCard key={idx} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -67,8 +75,8 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <div className="cadence-surface flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center shadow-[var(--cadence-shadow-sm)]">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-text-secondary)]">
+    <div className="cadence-surface animate-fade-slide-up flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center shadow-[var(--cadence-shadow-sm)]">
+      <div className="animate-float-slow flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] text-[var(--cadence-accent-primary)]">
         <Icon className="h-6 w-6" aria-hidden="true" />
       </div>
       <h3 className="mt-4 font-display text-lg font-bold text-[var(--cadence-text)]">{title}</h3>

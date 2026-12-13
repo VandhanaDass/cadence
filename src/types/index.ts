@@ -1,4 +1,6 @@
 export type RepeatMode = 'off' | 'all' | 'one';
+export type TrackProvider = 'html5' | 'youtube';
+export type YouTubeLanguageFilter = 'all' | 'ta' | 'en' | 'hi' | 'te';
 
 export interface PlayerTrack {
   id: string;
@@ -15,6 +17,22 @@ export interface PlayerTrack {
   gradientTo: string;
   sourceNote: string;
   isFavorite?: boolean;
+  provider?: TrackProvider;
+  youtubeVideoId?: string;
+  youtubeUrl?: string;
+  embeddable?: boolean;
+  publishedAt?: string;
+  languageTag?: string;
+}
+
+export interface YouTubeSearchPageResult {
+  items: PlayerTrack[];
+  nextPageToken: string | null;
+  prevPageToken: string | null;
+  totalResults: number;
+  query: string;
+  language: YouTubeLanguageFilter;
+  fromCache: boolean;
 }
 
 export interface Profile {
@@ -118,6 +136,9 @@ export interface RoomQueueItem {
   track: PlayerTrack;
   position: number;
   status: 'queued' | 'playing' | 'played';
+  addedBy?: string | null;
+  addedByName?: string;
+  addedByUsername?: string;
 }
 
 export interface RoomDetailData {

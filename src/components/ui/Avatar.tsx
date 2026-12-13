@@ -32,7 +32,7 @@ export function Avatar({
     <div className={cn('relative inline-flex shrink-0', className)}>
       <div
         className={cn(
-          'flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br font-display font-bold text-white ring-2 ring-[var(--cadence-border-strong)] transition-shadow duration-500',
+          'flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br font-display font-bold text-white ring-2 ring-[var(--cadence-border-strong)] transition-all duration-300 hover:scale-105 hover:ring-[var(--cadence-accent-primary)]',
           accent,
           AVATAR_SIZE[size]
         )}
@@ -58,8 +58,11 @@ export function Avatar({
       {online && (
         <span
           aria-label="Online"
-          className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--cadence-bg)] bg-emerald-400"
-        />
+          className="absolute bottom-0 right-0 flex h-2.5 w-2.5 items-center justify-center"
+        >
+          <span className="animate-pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full border-2 border-[var(--cadence-bg)] bg-emerald-400" />
+        </span>
       )}
     </div>
   );

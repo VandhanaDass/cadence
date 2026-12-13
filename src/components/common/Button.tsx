@@ -24,15 +24,15 @@ export interface LinkButtonProps extends BaseProps, Omit<LinkProps, 'className' 
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary:
-    'bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 text-white shadow-[var(--cadence-shadow-glow)] hover:brightness-110 active:scale-[0.985]',
+    'bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 text-white shadow-[var(--cadence-shadow-glow)] hover:brightness-105 hover:-translate-y-px active:scale-[0.97]',
   secondary:
-    'border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text)] hover:bg-[var(--cadence-surface-hover)] shadow-[var(--cadence-shadow-sm)]',
+    'border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text)] hover:bg-[var(--cadence-surface-hover)] hover:border-[var(--cadence-accent-soft-border)] shadow-[var(--cadence-shadow-sm)] active:scale-[0.98]',
   outline:
-    'border border-[var(--cadence-border-strong)] bg-transparent text-[var(--cadence-text)] hover:bg-[var(--cadence-accent-soft)] hover:border-[var(--cadence-accent-soft-border)]',
+    'border border-[var(--cadence-border-strong)] bg-transparent text-[var(--cadence-text)] hover:bg-[var(--cadence-accent-soft)] hover:border-[var(--cadence-accent-soft-border)] active:scale-[0.98]',
   ghost:
-    'border border-transparent text-[var(--cadence-text-secondary)] hover:text-[var(--cadence-text)] hover:bg-[var(--cadence-surface-muted)]',
+    'border border-transparent text-[var(--cadence-text-secondary)] hover:text-[var(--cadence-text)] hover:bg-[var(--cadence-surface-muted)] active:scale-[0.98]',
   danger:
-    'border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] text-[var(--cadence-error)] hover:brightness-110',
+    'border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] text-[var(--cadence-error)] hover:brightness-105 active:scale-[0.98]',
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {

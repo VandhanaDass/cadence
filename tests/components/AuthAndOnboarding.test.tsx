@@ -10,6 +10,7 @@ import { LoginPage } from '@/pages/auth/LoginPage';
 import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/auth/ResetPasswordPage';
 import { OnboardingPage } from '@/pages/auth/OnboardingPage';
+import { SettingsPage } from '@/pages/app/SettingsPage';
 
 function renderWithAuth(initialEntry: string) {
   return render(
@@ -24,6 +25,7 @@ function renderWithAuth(initialEntry: string) {
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/onboarding" element={<OnboardingPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/dashboard" element={<h1>Dashboard Reached</h1>} />
               </Routes>
             </MemoryRouter>
@@ -128,5 +130,16 @@ describe('Auth & Onboarding UI Flows', () => {
     expect(saved.profile.favoriteGenres).toEqual(['Lo-fi', 'Tamil']);
     expect(saved.profile.onboardingCompleted).toBe(true);
     expect(saved.settings.allowFriendRequests).toBe(false);
+  });
+
+  it('distinguishes local Demo Mode saves from Supabase cloud sync on SettingsPage', async () => {
+    renderWithAuth('/settings');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Saved locally in Demo Mode (not synced to Supabase).')
+      ).toBeInTheDocument()
+    );
   });
 });

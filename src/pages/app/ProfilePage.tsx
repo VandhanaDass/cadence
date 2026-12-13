@@ -29,22 +29,22 @@ export function ProfilePage() {
     <div className="mx-auto max-w-6xl space-y-8">
       {/* Profile Hero Card */}
       <section className="glass-panel relative overflow-hidden rounded-3xl p-6 sm:p-8">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-violet-600/20 blur-3xl" />
+        <div className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-pink-500/20 blur-3xl" />
 
         <div className="relative z-10 flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
             <Avatar initials={initials || 'AM'} src={profile.avatarUrl} size="lg" online />
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
+                <h1 className="font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
                   {profile.displayName}
                 </h1>
                 <Badge variant={authStatus === 'authenticated' ? 'emerald' : 'violet'}>
                   {authStatus === 'authenticated' ? 'Authenticated' : 'Demo Profile'}
                 </Badge>
               </div>
-              <p className="text-sm font-mono text-sky-300">@{profile.username}</p>
-              <p className="mt-2 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+              <p className="text-sm font-mono text-pink-500">@{profile.username}</p>
+              <p className="mt-2 max-w-xl text-xs leading-relaxed text-[var(--cadence-text-secondary)] sm:text-sm">
                 {profile.bio || 'Social music listener and watch party host.'}
               </p>
             </div>
@@ -53,42 +53,46 @@ export function ProfilePage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <LinkButton to="/settings" variant="secondary" size="md">
               <Settings className="h-4 w-4" />
-              Edit Settings
+              Edit Profile &amp; Settings
             </LinkButton>
-            {authStatus === 'authenticated' && (
+            {authStatus === 'authenticated' ? (
               <Button type="button" variant="ghost" size="md" onClick={() => void signOut()}>
                 <LogOut className="h-4 w-4" />
                 Sign Out
               </Button>
+            ) : (
+              <LinkButton to="/login" variant="primary" size="md">
+                Sign In
+              </LinkButton>
             )}
           </div>
         </div>
 
-        <div className="relative z-10 mt-6 grid grid-cols-3 gap-4 border-t border-white/10 pt-5 sm:max-w-md">
+        <div className="relative z-10 mt-6 grid grid-cols-3 gap-4 border-t border-[var(--cadence-divider)] pt-5 sm:max-w-md">
           <div>
-            <p className="font-display text-xl font-bold text-white">{playlists.length}</p>
-            <p className="text-xs text-slate-400">Playlists</p>
+            <p className="font-display text-xl font-bold text-[var(--cadence-text)]">{playlists.length}</p>
+            <p className="text-xs text-[var(--cadence-text-muted)]">Playlists</p>
           </div>
           <div>
-            <p className="font-display text-xl font-bold text-white">{favoriteTracks.length}</p>
-            <p className="text-xs text-slate-400">Favourites</p>
+            <p className="font-display text-xl font-bold text-[var(--cadence-text)]">{favoriteTracks.length}</p>
+            <p className="text-xs text-[var(--cadence-text-muted)]">Favourites</p>
           </div>
           <div>
-            <p className="font-display text-xl font-bold text-white">{catalog.length}</p>
-            <p className="text-xs text-slate-400">Catalogue</p>
+            <p className="font-display text-xl font-bold text-[var(--cadence-text)]">{catalog.length}</p>
+            <p className="text-xs text-[var(--cadence-text-muted)]">Catalogue</p>
           </div>
         </div>
       </section>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+      <div className="flex items-center gap-2 border-b border-[var(--cadence-divider)] pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('favorites')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
             activeTab === 'favorites'
-              ? 'bg-violet-600/25 text-white border border-violet-400/30'
-              : 'text-slate-400 hover:text-white'
+              ? 'bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)] border border-[var(--cadence-accent-soft-border)]'
+              : 'text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
           }`}
         >
           <Heart className="h-3.5 w-3.5" />
@@ -99,8 +103,8 @@ export function ProfilePage() {
           onClick={() => setActiveTab('playlists')}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
             activeTab === 'playlists'
-              ? 'bg-violet-600/25 text-white border border-violet-400/30'
-              : 'text-slate-400 hover:text-white'
+              ? 'bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)] border border-[var(--cadence-accent-soft-border)]'
+              : 'text-[var(--cadence-text-muted)] hover:text-[var(--cadence-text)]'
           }`}
         >
           <ListMusic className="h-3.5 w-3.5" />

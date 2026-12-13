@@ -10,6 +10,13 @@ dist-ssr/
 .env
 .env.local
 .env.*.local
+.env.test
+.env.txt
+.env.*
+!.env.example
+
+# Supabase CLI temp files
+supabase/.temp/
 
 # Editor & OS files
 .DS_Store

@@ -157,6 +157,18 @@ export function MiniPlayerSlot() {
             />
           </div>
 
+          {currentTrack?.provider === 'youtube' && currentTrack.youtubeUrl && (
+            <a
+              href={currentTrack.youtubeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open current track on YouTube"
+              className="hidden sm:inline-flex h-9 items-center rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] px-2.5 text-[11px] font-semibold text-[var(--cadence-accent-cyan)] hover:bg-[var(--cadence-surface-hover)]"
+            >
+              YouTube
+            </a>
+          )}
+
           <Link
             to="/player"
             aria-label="Open queue in player"

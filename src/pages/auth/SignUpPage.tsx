@@ -17,7 +17,7 @@ import {
 
 export function SignUpPage() {
   const navigate = useNavigate();
-  const { signUp } = useAuth();
+  const { signUp, resendConfirmationEmail } = useAuth();
 
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
@@ -30,10 +30,12 @@ export function SignUpPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [pendingConfirmEmail, setPendingConfirmEmail] = useState<string | null>(null);
 
   const strength = getPasswordStrength(password);
 
@@ -81,6 +83,7 @@ export function SignUpPage() {
       });
 
       if (res.needsEmailConfirm) {
+        setPendingConfirmEmail(email.trim());
         setSuccessMsg(
           'Account created! Check your email inbox to confirm your address, then sign in to finish onboarding.'
         );
@@ -91,6 +94,22 @@ export function SignUpPage() {
       setServerError(err instanceof Error ? err.message : 'Unable to create account.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleResendEmail() {
+    if (!pendingConfirmEmail || resending) return;
+    setResending(true);
+    setServerError(null);
+    try {
+      await resendConfirmationEmail(pendingConfirmEmail);
+      setSuccessMsg(
+        `Confirmation link re-sent to ${pendingConfirmEmail}. Please check your inbox and spam folder.`
+      );
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Unable to resend confirmation email.');
+    } finally {
+      setResending(false);
     }
   }
 
@@ -130,9 +149,29 @@ export function SignUpPage() {
       )}
 
       {successMsg && (
-        <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-[var(--cadence-success-border)] bg-[var(--cadence-success-bg)] p-3.5 text-xs text-[var(--cadence-text)]">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--cadence-success)] mt-0.5" aria-hidden="true" />
-          <span>{successMsg}</span>
+        <div className="mb-4 space-y-2 rounded-2xl border border-[var(--cadence-success-border)] bg-[var(--cadence-success-bg)] p-3.5 text-xs text-[var(--cadence-text)]">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--cadence-success)] mt-0.5" aria-hidden="true" />
+            <span>{successMsg}</span>
+          </div>
+          {pendingConfirmEmail && (
+            <div className="ml-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={resending}
+                onClick={() => void handleResendEmail()}
+                className="text-xs font-semibold text-[var(--cadence-accent-primary)] hover:underline disabled:opacity-50 cursor-pointer"
+              >
+                {resending ? 'Sending...' : 'Resend confirmation email'}
+              </button>
+              <Link
+                to="/login"
+                className="text-xs font-semibold text-[var(--cadence-text-secondary)] hover:underline"
+              >
+                Go to Log in
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -255,7 +294,7 @@ export function SignUpPage() {
               checked={acceptedTerms}
               onChange={(e) => setAcceptedTerms(e.target.checked)}
               aria-invalid={fieldErrors.terms ? true : undefined}
-              className="mt-0.5 h-4 w-4 rounded border-[var(--cadence-border-strong)] accent-violet-600 cursor-pointer"
+              className="mt-0.5 h-4 w-4 rounded border-[var(--cadence-border-strong)] accent-pink-500 cursor-pointer"
             />
             <span>
               I agree to the Cadence Terms of Service and Privacy Policy, and confirm I am solely

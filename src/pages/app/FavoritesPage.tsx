@@ -79,7 +79,7 @@ export function FavoritesPage() {
     <PageTransition className="mx-auto max-w-6xl space-y-8">
       <div className="cadence-surface flex flex-col justify-between gap-4 rounded-3xl p-6 shadow-[var(--cadence-shadow-card)] sm:flex-row sm:items-center sm:p-8">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-fuchsia-600 to-violet-600 text-white shadow-lg shadow-fuchsia-600/25">
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 via-rose-500 to-fuchsia-500 text-white shadow-lg shadow-pink-500/25">
             <Heart className="h-7 w-7 fill-current" />
           </div>
           <div>

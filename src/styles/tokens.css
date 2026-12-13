@@ -8,43 +8,43 @@
 .light {
   color-scheme: light;
 
-  /* Core Backgrounds & Surfaces (Light: Warm Ivory + Lavender) */
-  --cadence-bg: #faf8f5;
-  --cadence-bg-elevated: #f3effa;
+  /* Core Backgrounds & Surfaces (Light: Soft Pink Ivory + Blush Pastel) */
+  --cadence-bg: #fff8fb;
+  --cadence-bg-elevated: #fff0f6;
   --cadence-surface: #ffffff;
-  --cadence-surface-elevated: #f6f3fc;
-  --cadence-surface-muted: #eee9f7;
-  --cadence-surface-hover: #e8e0f5;
+  --cadence-surface-elevated: #fff5f9;
+  --cadence-surface-muted: #fce7f3;
+  --cadence-surface-hover: #fbcfe8;
 
   /* Glass Surfaces */
   --cadence-glass-panel: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.94) 0%,
-    rgba(243, 239, 250, 0.92) 100%
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(253, 242, 248, 0.94) 100%
   );
-  --cadence-glass-card: rgba(255, 255, 255, 0.86);
-  --cadence-backdrop-bar: rgba(250, 248, 245, 0.88);
-  --cadence-scrim: rgba(22, 19, 43, 0.45);
+  --cadence-glass-card: rgba(255, 255, 255, 0.92);
+  --cadence-backdrop-bar: rgba(255, 248, 251, 0.92);
+  --cadence-scrim: rgba(42, 18, 38, 0.42);
 
   /* Text Hierarchy */
-  --cadence-text: #16132b;
-  --cadence-text-secondary: #3b3556;
-  --cadence-text-muted: #645e7e;
+  --cadence-text: #2a1226;
+  --cadence-text-secondary: #58284e;
+  --cadence-text-muted: #864d77;
   --cadence-text-inverse: #ffffff;
 
   /* Borders & Dividers */
-  --cadence-border: rgba(76, 29, 149, 0.11);
-  --cadence-border-strong: rgba(76, 29, 149, 0.24);
-  --cadence-divider: rgba(76, 29, 149, 0.08);
+  --cadence-border: rgba(219, 39, 119, 0.14);
+  --cadence-border-strong: rgba(219, 39, 119, 0.28);
+  --cadence-divider: rgba(219, 39, 119, 0.10);
 
-  /* Brand & Social Accents */
-  --cadence-accent-primary: #6d28d9;
-  --cadence-accent-secondary: #4338ca;
-  --cadence-accent-blue: #2563eb;
-  --cadence-accent-cyan: #0284c7;
-  --cadence-accent-pink: #db2777;
-  --cadence-accent-soft: rgba(109, 40, 217, 0.10);
-  --cadence-accent-soft-border: rgba(109, 40, 217, 0.25);
+  /* Brand & Social Accents (Pink Primary + Lavender/Baby Blue Supporting) */
+  --cadence-accent-primary: #e11d74;
+  --cadence-accent-secondary: #ec4899;
+  --cadence-accent-blue: #8b5cf6;
+  --cadence-accent-cyan: #a855f7;
+  --cadence-accent-pink: #f43f8e;
+  --cadence-accent-soft: rgba(236, 72, 153, 0.12);
+  --cadence-accent-soft-border: rgba(236, 72, 153, 0.30);
 
   /* Semantic Status Colors */
   --cadence-success: #059669;
@@ -56,32 +56,32 @@
   --cadence-error: #e11d48;
   --cadence-error-bg: rgba(225, 29, 72, 0.09);
   --cadence-error-border: rgba(225, 29, 72, 0.28);
-  --cadence-info: #0284c7;
-  --cadence-info-bg: rgba(2, 132, 199, 0.10);
-  --cadence-info-border: rgba(2, 132, 199, 0.28);
+  --cadence-info: #a855f7;
+  --cadence-info-bg: rgba(168, 85, 247, 0.10);
+  --cadence-info-border: rgba(168, 85, 247, 0.28);
 
   /* Gradients */
-  --cadence-gradient-brand: linear-gradient(135deg, #6d28d9 0%, #4338ca 52%, #0284c7 100%);
+  --cadence-gradient-brand: linear-gradient(135deg, #ec4899 0%, #f43f8e 52%, #a855f7 100%);
   --cadence-gradient-ambient: radial-gradient(
-    ellipse 70% 55% at 50% 0%,
-    rgba(167, 139, 250, 0.22),
-    rgba(125, 211, 252, 0.12) 45%,
-    transparent 75%
+    ellipse 72% 55% at 50% 0%,
+    rgba(244, 114, 182, 0.22),
+    rgba(192, 132, 252, 0.12) 48%,
+    transparent 76%
   );
   --cadence-gradient-card-highlight: linear-gradient(
     135deg,
-    rgba(109, 40, 217, 0.10) 0%,
-    rgba(14, 165, 233, 0.08) 100%
+    rgba(236, 72, 153, 0.12) 0%,
+    rgba(168, 85, 247, 0.08) 100%
   );
 
   /* Elevation & Glow Shadows */
-  --cadence-shadow-sm: 0 2px 8px -2px rgba(34, 24, 68, 0.08);
-  --cadence-shadow-card: 0 12px 32px -12px rgba(76, 29, 149, 0.14);
-  --cadence-shadow-elevated: 0 22px 48px -16px rgba(34, 24, 68, 0.20);
-  --cadence-shadow-glow: 0 10px 28px -6px rgba(109, 40, 217, 0.30);
+  --cadence-shadow-sm: 0 3px 10px -2px rgba(219, 39, 119, 0.10);
+  --cadence-shadow-card: 0 14px 32px -12px rgba(219, 39, 119, 0.16);
+  --cadence-shadow-elevated: 0 22px 48px -16px rgba(190, 24, 93, 0.22);
+  --cadence-shadow-glow: 0 10px 28px -6px rgba(236, 72, 153, 0.36);
 
   /* Focus Ring */
-  --cadence-ring: 0 0 0 2px #faf8f5, 0 0 0 4px rgba(109, 40, 217, 0.55);
+  --cadence-ring: 0 0 0 2px #fff8fb, 0 0 0 4px rgba(236, 72, 153, 0.55);
 
   /* Typography Scale */
   --cadence-text-display: clamp(2rem, 4vw, 3.25rem);

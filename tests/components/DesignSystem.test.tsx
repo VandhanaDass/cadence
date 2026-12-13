@@ -18,6 +18,9 @@ import {
   TabsTrigger,
 } from '@/components/ui';
 import { ToastProvider, useToast } from '@/components/feedback/ToastProvider';
+import { AnimatedMusicBackdrop } from '@/components/common/AnimatedMusicBackdrop';
+import { MusicLoader } from '@/components/common/MusicLoader';
+import { Tilt3DCard } from '@/components/motion/MotionPrimitives';
 
 function ToastTrigger() {
   const { pushToast } = useToast();
@@ -120,5 +123,24 @@ describe('Cadence Design System Components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders custom pink MusicLoader variants, AnimatedMusicBackdrop, and Tilt3DCard', () => {
+    render(
+      <AnimatedMusicBackdrop enableCursorGlow>
+        <Tilt3DCard>
+          <span>Interactive 3D Card</span>
+        </Tilt3DCard>
+        <MusicLoader variant="vinyl" label="Spinning vinyl..." />
+        <MusicLoader variant="cassette" label="Loading cassette..." />
+        <MusicLoader variant="notes" label="Fetching tracks..." />
+      </AnimatedMusicBackdrop>
+    );
+
+    expect(screen.getByText('Interactive 3D Card')).toBeInTheDocument();
+    expect(screen.getByText('Spinning vinyl...')).toBeInTheDocument();
+    expect(screen.getByText('Loading cassette...')).toBeInTheDocument();
+    expect(screen.getByText('Fetching tracks...')).toBeInTheDocument();
+    expect(screen.getAllByRole('status')).toHaveLength(3);
   });
 });
