@@ -49,6 +49,7 @@ export function useWatchPartySync({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState(false);
   const [localTime, setLocalTime] = useState(initialParty.playbackPosition);
+  const localTimeRef = useRef(initialParty.playbackPosition);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoTitle, setVideoTitle] = useState<string>('');
   const [lastDriftMs, setLastDriftMs] = useState(0);
@@ -68,6 +69,10 @@ export function useWatchPartySync({
   useEffect(() => {
     bufferingRef.current = isBuffering;
   }, [isBuffering]);
+
+  useEffect(() => {
+    localTimeRef.current = localTime;
+  }, [localTime]);
 
   useEffect(() => {
     partyRef.current = partyState;
@@ -313,7 +318,7 @@ export function useWatchPartySync({
         serverOffsetMsRef.current,
         videoDuration > 0 ? videoDuration : undefined
       );
-      const actual = playerRef.current?.getCurrentTime() ?? localTime;
+      const actual = playerRef.current?.getCurrentTime() ?? localTimeRef.current;
       const diffSec = expected - actual;
       setLastDriftMs(Math.round(diffSec * 1000));
 
@@ -324,7 +329,7 @@ export function useWatchPartySync({
     }, 3000);
 
     return () => window.clearInterval(timer);
-  }, [localTime, playerRef, videoDuration]);
+  }, [playerRef, videoDuration]);
 
   const commitVideoChange = useCallback(
     async (

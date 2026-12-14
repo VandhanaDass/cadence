@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { LinkButton } from './components/common/Button';
 import { MusicLoader } from './components/common/MusicLoader';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -160,7 +161,8 @@ function GuestOnlyRoute({ children }: { children: ReactNode }) {
 
 export function App() {
   return (
-    <ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
       <MotionRoot>
         <TooltipProvider delayDuration={250}>
           <ToastProvider>
@@ -317,6 +319,7 @@ export function App() {
         </TooltipProvider>
       </MotionRoot>
     </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
 

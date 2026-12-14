@@ -20,6 +20,7 @@ import {
   type YTPlayerInstance,
 } from '@/lib/youtubeIframeApi';
 import { ensureAudioAnalyser } from '@/services/audioAnalyser';
+import { getRegisteredCatalogTracks } from '@/services/musicProvider';
 import { fetchAvailableTracks, recordListeningHistory } from '@/services/tracksService';
 import {
   cacheSessionYouTubeTracks,
@@ -109,6 +110,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const loadedTrackIdRef = useRef<string | null>(null);
   const loadedUrlRef = useRef<string | null>(null);
   const historyRecordedKeyRef = useRef<string | null>(null);
+  const playSessionKeyRef = useRef<string | null>(null);
+  const ytPlayerReadyRef = useRef<boolean>(false);
   const playbackEpochRef = useRef(0);
   const handleYouTubeEndedRef = useRef<() => void>(() => {});
   const roomEndedHandlerRef = useRef<(() => void) | null>(null);
@@ -160,16 +163,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onYtCache = () => setYtCacheVersion((prev) => prev + 1);
     window.addEventListener('cadence:youtube-cache-updated', onYtCache);
-    return () => window.removeEventListener('cadence:youtube-cache-updated', onYtCache);
+    window.addEventListener('cadence:catalog-tracks-updated', onYtCache);
+    return () => {
+      window.removeEventListener('cadence:youtube-cache-updated', onYtCache);
+      window.removeEventListener('cadence:catalog-tracks-updated', onYtCache);
+    };
   }, []);
 
   const catalog = useMemo(() => {
+    const registered = getRegisteredCatalogTracks();
     const cachedYt = getSessionYouTubeTracks();
     const map = new Map<string, PlayerTrack>();
-    for (const item of baseCatalog) map.set(item.id, item);
-    for (const item of cachedYt) {
-      if (!map.has(item.id)) map.set(item.id, item);
-    }
+    const ytIdToKey = new Map<string, string>();
+
+    const upsert = (item: PlayerTrack) => {
+      const ytId = item.youtubeVideoId;
+      if (ytId) {
+        const existingKey = ytIdToKey.get(ytId);
+        if (existingKey && existingKey !== item.id) {
+          // Prefer persisted non-yt UUID entry over ephemeral yt: session copy
+          if (existingKey.startsWith('yt:') && !item.id.startsWith('yt:')) {
+            map.delete(existingKey);
+          } else if (!existingKey.startsWith('yt:') && item.id.startsWith('yt:')) {
+            return;
+          }
+        }
+        ytIdToKey.set(ytId, item.id);
+      }
+      if (!map.has(item.id)) {
+        map.set(item.id, item);
+      }
+    };
+
+    for (const item of baseCatalog) upsert(item);
+    for (const item of registered) upsert(item);
+    for (const item of cachedYt) upsert(item);
     return Array.from(map.values());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseCatalog, ytCacheVersion]);
@@ -249,6 +277,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return () => {
       stopYouTubeTimePoll();
+      ytPlayerReadyRef.current = false;
       try {
         ytPlayerRef.current?.destroy();
       } catch {
@@ -309,7 +338,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
       if (historyRecordedKeyRef.current !== playSessionKey) {
         historyRecordedKeyRef.current = playSessionKey;
-        void recordListeningHistory(track.id);
+        void recordListeningHistory(track.id, track);
       }
     } catch (err) {
       setIsLoading(false);
@@ -369,7 +398,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const sameLoaded =
         !forceReload && loadedTrackIdRef.current === track.id && Boolean(ytPlayerRef.current);
 
-      if (sameLoaded && ytPlayerRef.current) {
+      if (sameLoaded && ytPlayerRef.current && ytPlayerReadyRef.current) {
         setIsLoading(true);
         try {
           ytPlayerRef.current.setVolume(Math.round(volumeRef.current * 100));
@@ -386,7 +415,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       playbackEpochRef.current += 1;
       const epoch = playbackEpochRef.current;
-      const playSessionKey = `${track.id}@${epoch}`;
+      playSessionKeyRef.current = `${track.id}@${epoch}`;
 
       setIsLoading(true);
       setIsPlaying(false);
@@ -394,6 +423,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setDuration(track.durationSeconds || 0);
       loadedTrackIdRef.current = track.id;
       loadedUrlRef.current = track.audioUrl;
+
+      if (ytPlayerRef.current && !ytPlayerReadyRef.current) {
+        pendingRoomYtSyncRef.current = {
+          videoId,
+          targetPositionSec: Math.max(0, startSeconds),
+          shouldPlay: true,
+        };
+        return;
+      }
 
       try {
         const YT = await loadYouTubeIframeApi();
@@ -408,6 +446,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
 
         if (!ytPlayerRef.current) {
+          ytPlayerReadyRef.current = false;
           ytPlayerRef.current = new YT.Player(host, {
             videoId,
             width: '100%',
@@ -416,6 +455,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               autoplay: 1,
               controls: 1,
               modestbranding: 1,
+              playsinline: 1,
               rel: 0,
               enablejsapi: 1,
               origin: typeof window !== 'undefined' ? window.location.origin : undefined,
@@ -423,6 +463,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             },
             events: {
               onReady: ({ target }) => {
+                ytPlayerReadyRef.current = true;
                 target.setVolume(Math.round(volumeRef.current * 100));
                 if (isMutedRef.current) target.mute();
                 else target.unMute();
@@ -460,9 +501,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                   }
                   startYouTubeTimePoll();
                   const curTrack = queueRef.current[currentIndexRef.current];
-                  if (curTrack && historyRecordedKeyRef.current !== playSessionKey) {
-                    historyRecordedKeyRef.current = playSessionKey;
-                    void recordListeningHistory(curTrack.id);
+                  const activeSessionKey = playSessionKeyRef.current;
+                  if (curTrack && activeSessionKey && historyRecordedKeyRef.current !== activeSessionKey) {
+                    historyRecordedKeyRef.current = activeSessionKey;
+                    void recordListeningHistory(curTrack.id, curTrack);
                   }
                   return;
                 }
@@ -1144,10 +1186,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const yt = ytPlayerRef.current;
         if (!sameLoaded) {
           playbackEpochRef.current += 1;
+          playSessionKeyRef.current = `${track.id}@${playbackEpochRef.current}`;
           loadedTrackIdRef.current = track.id;
           loadedUrlRef.current = track.audioUrl;
           setDuration(track.durationSeconds || 0);
           setCurrentTime(safePos);
+          if (!ytPlayerReadyRef.current) {
+            pendingRoomYtSyncRef.current = {
+              videoId,
+              targetPositionSec: safePos,
+              shouldPlay,
+            };
+            return;
+          }
           try {
             yt.setVolume(Math.round(volumeRef.current * 100));
             if (isMutedRef.current) yt.mute();

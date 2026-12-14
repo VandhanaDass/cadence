@@ -33,6 +33,7 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useRoomPresence } from '@/hooks/useRoomPresence';
 import { useRoomSocial } from '@/hooks/useRoomSocial';
 import { useWatchPartySync } from '@/hooks/useWatchPartySync';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { parseYouTubeUrl } from '@/lib/youtube';
 import { formatTime } from '@/services/tracksService';
 import {
@@ -96,6 +97,8 @@ function WatchPartyHub() {
   const navigate = useNavigate();
   const [publicParties, setPublicParties] = useState<WatchParty[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const showDemoPartyLink = allowDemoMode && !isSupabaseConfigured;
 
   const [title, setTitle] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
@@ -108,11 +111,22 @@ function WatchPartyHub() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
 
-  useEffect(() => {
-    void fetchPublicWatchParties()
-      .then((res) => setPublicParties(res.parties))
-      .finally(() => setLoading(false));
+  const loadParties = useCallback(async () => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const res = await fetchPublicWatchParties();
+      setPublicParties(res.parties);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Unable to load watch parties.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadParties();
+  }, [loadParties]);
 
   async function handleStartWatchParty(e: React.FormEvent) {
     e.preventDefault();
@@ -173,21 +187,23 @@ function WatchPartyHub() {
             <Tv className="h-3.5 w-3.5" />
             Watch Together
           </Badge>
-          <h1 className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
+          <h1 className="mt-3 font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
             YouTube Watch Parties
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-[var(--cadence-text-muted)]">
             Start a synchronized YouTube watch party or join an existing session with an invite code.
           </p>
         </div>
 
-        <Link
-          to="/watch/demo-party"
-          className="inline-flex items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          Open Demo Watch Party
-        </Link>
+        {showDemoPartyLink && (
+          <Link
+            to="/watch/demo-party"
+            className="inline-flex items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Open Demo Watch Party
+          </Link>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -321,9 +337,19 @@ function WatchPartyHub() {
 
       {/* Active Watch Parties */}
       <section className="space-y-4">
-        <h2 className="font-display text-xl font-bold text-white">Active Watch Parties</h2>
+        <h2 className="font-display text-xl font-bold text-[var(--cadence-text)]">Active Watch Parties</h2>
         {loading ? (
           <LoadingGrid count={2} />
+        ) : listError ? (
+          <ErrorState
+            title="Unable to load watch parties"
+            description={listError}
+            onRetry={() => void loadParties()}
+          />
+        ) : publicParties.length === 0 ? (
+          <p className="rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface)] px-4 py-6 text-center text-xs text-[var(--cadence-text-muted)]">
+            No active public watch parties yet. Start one above or join with an invite code.
+          </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {publicParties.map((p) => (
@@ -338,8 +364,8 @@ function WatchPartyHub() {
                   className="aspect-video w-full rounded-2xl object-cover border border-white/10"
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="truncate font-display text-base font-bold text-white">{p.title}</h3>
-                  <span className="font-mono text-xs text-sky-300">{p.inviteCode}</span>
+                  <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">{p.title}</h3>
+                  <span className="font-mono text-xs text-[var(--cadence-accent-primary)]">{p.inviteCode}</span>
                 </div>
               </Link>
             ))}
@@ -359,18 +385,27 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadParty = useCallback(async () => {
-    setStatus('loading');
-    setLoadError(null);
-    try {
-      const data = await fetchWatchPartyDetail(partyId);
-      setDetail(data);
-      setStatus('ready');
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load Watch Party.');
-      setStatus('error');
-    }
-  }, [partyId]);
+  const loadParty = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setStatus('loading');
+      }
+      setLoadError(null);
+      try {
+        const data = await fetchWatchPartyDetail(partyId);
+        setDetail(data);
+        if (!silent) {
+          setStatus('ready');
+        }
+      } catch (err) {
+        if (!silent) {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load Watch Party.');
+          setStatus('error');
+        }
+      }
+    },
+    [partyId]
+  );
 
   useEffect(() => {
     void loadParty();
@@ -414,7 +449,7 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
       canControl={canControl}
       isDemoMember={isDemoMember}
       catalog={catalog}
-      onRefreshParty={loadParty}
+      onRefreshParty={() => loadParty(true)}
       onExit={() => navigate('/watch')}
     />
   );
@@ -441,6 +476,16 @@ function WatchPartyRoomInner({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [shortsWarning, setShortsWarning] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const seekTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (seekTimerRef.current !== null) {
+        window.clearTimeout(seekTimerRef.current);
+      }
+    };
+  }, []);
 
   const { onlineUserIds, presenceConnected } = useRoomPresence(
     detail.party.roomId,
@@ -613,6 +658,18 @@ function WatchPartyRoomInner({
         </div>
       </header>
 
+      {!partyState.isActive && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cadence-warning-border)] bg-[var(--cadence-warning-bg)] px-4 py-3 text-xs text-[var(--cadence-text)]"
+        >
+          <span>This Watch Party has ended.</span>
+          <Link to="/watch" className="font-semibold underline">
+            Back to Watch Parties
+          </Link>
+        </div>
+      )}
+
       {activeError && (
         <div
           role="alert"
@@ -700,9 +757,39 @@ function WatchPartyRoomInner({
                 max={videoDuration > 0 ? videoDuration : 100}
                 step={0.5}
                 disabled={!canControl}
-                value={Math.min(localTime, videoDuration > 0 ? videoDuration : 100)}
+                value={Math.min(seekDraft ?? localTime, videoDuration > 0 ? videoDuration : 100)}
                 onChange={(e) => {
-                  if (canControl) void hostSeek(Number(e.target.value));
+                  if (!canControl) return;
+                  const nextSec = Number(e.target.value);
+                  setSeekDraft(nextSec);
+                  if (seekTimerRef.current !== null) {
+                    window.clearTimeout(seekTimerRef.current);
+                  }
+                  seekTimerRef.current = window.setTimeout(() => {
+                    seekTimerRef.current = null;
+                    setSeekDraft(null);
+                    void hostSeek(nextSec);
+                  }, 180);
+                }}
+                onPointerUp={() => {
+                  if (!canControl || seekDraft === null) return;
+                  if (seekTimerRef.current !== null) {
+                    window.clearTimeout(seekTimerRef.current);
+                    seekTimerRef.current = null;
+                  }
+                  const finalSec = seekDraft;
+                  setSeekDraft(null);
+                  void hostSeek(finalSec);
+                }}
+                onKeyUp={() => {
+                  if (!canControl || seekDraft === null) return;
+                  if (seekTimerRef.current !== null) {
+                    window.clearTimeout(seekTimerRef.current);
+                    seekTimerRef.current = null;
+                  }
+                  const finalSec = seekDraft;
+                  setSeekDraft(null);
+                  void hostSeek(finalSec);
                 }}
                 aria-label="Watch party video progress"
                 className="h-2 w-full cursor-pointer accent-sky-400 disabled:cursor-not-allowed disabled:opacity-75"

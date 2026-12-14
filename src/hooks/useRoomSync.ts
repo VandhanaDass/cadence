@@ -134,6 +134,7 @@ export function useRoomSync({
     source === 'sample' ? 'demo_sync' : 'connecting'
   );
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [roomClosed, setRoomClosed] = useState(false);
   const [lastDriftMs, setLastDriftMs] = useState<number>(0);
 
   const serverOffsetMsRef = useRef<number>(0);
@@ -145,6 +146,9 @@ export function useRoomSync({
   const isBufferingRef = useRef<boolean>(isAudioBuffering);
   const canControlRef = useRef<boolean>(canControlPlayback);
   const hydratedSourceRef = useRef<string | null>(null);
+  const queueRefreshTimerRef = useRef<number | null>(null);
+  const roomRefreshTimerRef = useRef<number | null>(null);
+  const queueFetchInFlightRef = useRef<boolean>(false);
 
   useEffect(() => {
     isBufferingRef.current = isAudioBuffering;
@@ -408,9 +412,21 @@ export function useRoomSync({
       })
       .on('broadcast', { event: 'queue_sync' }, () => {
         if (unmounted) return;
-        void fetchLatestRoomSyncSnapshot(roomId, catalog).then((snap) => {
-          if (!unmounted) setQueue(snap.queue);
-        });
+        if (queueRefreshTimerRef.current !== null) {
+          window.clearTimeout(queueRefreshTimerRef.current);
+        }
+        queueRefreshTimerRef.current = window.setTimeout(() => {
+          queueRefreshTimerRef.current = null;
+          if (unmounted || queueFetchInFlightRef.current) return;
+          queueFetchInFlightRef.current = true;
+          void fetchLatestRoomSyncSnapshot(roomId, catalog)
+            .then((snap) => {
+              if (!unmounted) setQueue(snap.queue);
+            })
+            .finally(() => {
+              queueFetchInFlightRef.current = false;
+            });
+        }, 250);
       })
       .on('broadcast', { event: 'theme_sync' }, ({ payload }) => {
         if (unmounted || !payload) return;
@@ -452,9 +468,21 @@ export function useRoomSync({
         },
         () => {
           if (unmounted) return;
-          void fetchLatestRoomSyncSnapshot(roomId, catalog).then((snap) => {
-            if (!unmounted) setQueue(snap.queue);
-          });
+          if (queueRefreshTimerRef.current !== null) {
+            window.clearTimeout(queueRefreshTimerRef.current);
+          }
+          queueRefreshTimerRef.current = window.setTimeout(() => {
+            queueRefreshTimerRef.current = null;
+            if (unmounted || queueFetchInFlightRef.current) return;
+            queueFetchInFlightRef.current = true;
+            void fetchLatestRoomSyncSnapshot(roomId, catalog)
+              .then((snap) => {
+                if (!unmounted) setQueue(snap.queue);
+              })
+              .finally(() => {
+                queueFetchInFlightRef.current = false;
+              });
+          }, 250);
         }
       )
       .on(
@@ -466,8 +494,32 @@ export function useRoomSync({
           filter: `room_id=eq.${roomId}`,
         },
         () => {
-          if (!unmounted && onRefreshRoom) {
-            void onRefreshRoom();
+          if (unmounted || !onRefreshRoom) return;
+          if (roomRefreshTimerRef.current !== null) {
+            window.clearTimeout(roomRefreshTimerRef.current);
+          }
+          roomRefreshTimerRef.current = window.setTimeout(() => {
+            roomRefreshTimerRef.current = null;
+            if (!unmounted) {
+              void onRefreshRoom();
+            }
+          }, 350);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'rooms',
+          filter: `id=eq.${roomId}`,
+        },
+        (payload) => {
+          if (unmounted || !payload.new) return;
+          const rec = payload.new as Record<string, unknown>;
+          if (rec.is_active === false) {
+            setRoomClosed(true);
+            setSyncError('This listening room was closed by the host.');
           }
         }
       )
@@ -493,6 +545,14 @@ export function useRoomSync({
 
     return () => {
       unmounted = true;
+      if (queueRefreshTimerRef.current !== null) {
+        window.clearTimeout(queueRefreshTimerRef.current);
+        queueRefreshTimerRef.current = null;
+      }
+      if (roomRefreshTimerRef.current !== null) {
+        window.clearTimeout(roomRefreshTimerRef.current);
+        roomRefreshTimerRef.current = null;
+      }
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       void supabase.removeChannel(channel);
@@ -983,6 +1043,7 @@ export function useRoomSync({
     queue: displayQueue,
     themeId,
     activeTrack,
+    roomClosed,
     syncStatus: effectiveStatus,
     syncError: syncError ?? audioError,
     lastDriftMs,

@@ -162,12 +162,15 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
     }
 
     try {
-      const [tracksRes, artistsRes, genresRes, playlistsRes] = await Promise.all([
+      const tracksSelectExtended =
+        'id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info, provider, youtube_video_id, embeddable, created_at';
+      const tracksSelectBase =
+        'id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info, created_at';
+
+      const [initialTracksRes, artistsRes, genresRes, playlistsRes] = await Promise.all([
         supabase
           .from('tracks')
-          .select(
-            'id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info, created_at'
-          )
+          .select(tracksSelectExtended)
           .order('created_at', { ascending: false })
           .limit(50),
         supabase.from('artists').select('id, name, bio, image_url').limit(24),
@@ -179,6 +182,18 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
           .order('updated_at', { ascending: false })
           .limit(12),
       ]);
+
+      let tracksRes = initialTracksRes;
+      if (tracksRes.error) {
+        const retry = await supabase
+          .from('tracks')
+          .select(tracksSelectBase)
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (!retry.error) {
+          tracksRes = retry as typeof initialTracksRes;
+        }
+      }
 
       if (tracksRes.error) {
         throw new Error(tracksRes.error.message);
@@ -203,21 +218,30 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
         const rec = row as Record<string, unknown>;
         const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
         const durationSeconds = Number(rec.duration_seconds ?? 0);
+        const ytId = rec.youtube_video_id ? String(rec.youtube_video_id) : undefined;
+        const isYt = rec.provider === 'youtube' || Boolean(ytId);
+        const watchUrl = ytId ? `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}` : undefined;
         return {
           id: String(rec.id),
           title: String(rec.title ?? 'Untitled Track'),
           artist: String(rec.artist_name ?? 'Unknown Artist'),
-          album: 'Catalogue',
-          genre: String(rec.genre ?? 'Music'),
+          album: isYt ? 'YouTube Music' : 'Catalogue',
+          genre: String(rec.genre ?? (isYt ? 'YouTube Music' : 'Music')),
           durationSeconds,
           duration: formatSeconds(durationSeconds),
-          bpm: 100,
+          bpm: isYt ? 0 : 100,
           artworkUrl: rec.artwork_url ? String(rec.artwork_url) : null,
-          audioUrl: rec.audio_url ? String(rec.audio_url) : '',
+          audioUrl: rec.audio_url ? String(rec.audio_url) : watchUrl ?? '',
           gradientFrom: from,
           gradientTo: to,
-          sourceNote: String(rec.source_info ?? 'Supabase Catalogue'),
+          sourceNote: String(
+            rec.source_info ?? (isYt ? 'Official YouTube IFrame Player' : 'Supabase Catalogue')
+          ),
           isFavorite: false,
+          provider: isYt ? 'youtube' : 'html5',
+          youtubeVideoId: ytId,
+          youtubeUrl: watchUrl,
+          embeddable: rec.embeddable !== undefined ? Boolean(rec.embeddable) : true,
         };
       });
 
@@ -304,4 +328,64 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
 
 export function getActiveMusicProvider(): MusicMetadataProvider {
   return isSupabaseConfigured ? supabaseMusicProvider : demoMusicProvider;
+}
+
+const registeredCatalogTracks = new Map<string, PlayerTrack>();
+
+export function registerCatalogTracks(tracks: PlayerTrack[]): void {
+  if (tracks.length === 0) return;
+  let changed = false;
+  for (const track of tracks) {
+    if (!track?.id) continue;
+    const prev = registeredCatalogTracks.get(track.id);
+    if (
+      !prev ||
+      prev.title !== track.title ||
+      prev.artworkUrl !== track.artworkUrl ||
+      prev.durationSeconds !== track.durationSeconds
+    ) {
+      registeredCatalogTracks.set(track.id, track);
+      changed = true;
+    }
+  }
+  if (changed && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('cadence:catalog-tracks-updated'));
+  }
+}
+
+export function getRegisteredCatalogTracks(): PlayerTrack[] {
+  return Array.from(registeredCatalogTracks.values());
+}
+
+export function mapSupabaseTrackRow(
+  rec: Record<string, unknown>,
+  index = 0
+): PlayerTrack {
+  const [from, to] = ACCENT_PAIRS[index % ACCENT_PAIRS.length];
+  const durationSeconds = Number(rec.duration_seconds ?? 0);
+  const ytId = rec.youtube_video_id ? String(rec.youtube_video_id) : undefined;
+  const isYt = rec.provider === 'youtube' || Boolean(ytId);
+  const watchUrl = ytId ? `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}` : undefined;
+  return {
+    id: String(rec.id),
+    title: String(rec.title ?? 'Untitled Track'),
+    artist: String(rec.artist_name ?? 'Unknown Artist'),
+    album: isYt ? 'YouTube Music' : 'Catalogue',
+    genre: String(rec.genre ?? (isYt ? 'YouTube Music' : 'Music')),
+    durationSeconds,
+    duration: formatSeconds(durationSeconds),
+    bpm: isYt ? 0 : 100,
+    artworkUrl: rec.artwork_url ? String(rec.artwork_url) : null,
+    audioUrl: rec.audio_url ? String(rec.audio_url) : watchUrl ?? '',
+    gradientFrom: from,
+    gradientTo: to,
+    sourceNote: String(
+      rec.source_info ?? (isYt ? 'Official YouTube IFrame Player' : 'Supabase Catalogue')
+    ),
+    isFavorite: false,
+    provider: isYt ? 'youtube' : 'html5',
+    youtubeVideoId: ytId,
+    youtubeUrl: watchUrl,
+    embeddable: rec.embeddable !== undefined ? Boolean(rec.embeddable) : true,
+  };
 }

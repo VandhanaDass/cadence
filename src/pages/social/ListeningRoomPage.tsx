@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -150,6 +150,8 @@ export function ListeningRoomPage() {
   const [roomSearchLang, setRoomSearchLang] = useState<YouTubeLanguageFilter>('all');
   const [confirmClose, setConfirmClose] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<RoomMemberDetail | null>(null);
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const seekCommitTimerRef = useRef<number | null>(null);
 
   // Host settings edit state
   const [editName, setEditName] = useState('');
@@ -158,24 +160,41 @@ export function ListeningRoomPage() {
   const [editMaxMembers, setEditMaxMembers] = useState(50);
   const [editArtwork, setEditArtwork] = useState('');
 
-  const loadDetail = useCallback(async () => {
-    if (!roomId) return;
-    setStatus('loading');
-    setLoadError(null);
-    try {
-      const data = await fetchRoomDetail(roomId);
-      setDetail(data);
-      setEditName(data.room.name);
-      setEditDesc(data.room.description);
-      setEditPublic(data.room.isPublic);
-      setEditMaxMembers(data.room.maxMembers);
-      setEditArtwork(data.room.artworkUrl ?? '');
-      setStatus('ready');
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load listening room.');
-      setStatus('error');
-    }
-  }, [roomId]);
+  const loadDetail = useCallback(
+    async (silent = false) => {
+      if (!roomId) return;
+      if (!silent) {
+        setStatus('loading');
+      }
+      setLoadError(null);
+      try {
+        const data = await fetchRoomDetail(roomId);
+        setDetail(data);
+        if (!silent) {
+          setEditName(data.room.name);
+          setEditDesc(data.room.description);
+          setEditPublic(data.room.isPublic);
+          setEditMaxMembers(data.room.maxMembers);
+          setEditArtwork(data.room.artworkUrl ?? '');
+          setStatus('ready');
+        }
+      } catch (err) {
+        if (!silent) {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load listening room.');
+          setStatus('error');
+        }
+      }
+    },
+    [roomId]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (seekCommitTimerRef.current !== null) {
+        window.clearTimeout(seekCommitTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -229,6 +248,7 @@ export function ListeningRoomPage() {
     queue,
     themeId,
     activeTrack,
+    roomClosed,
     syncStatus,
     syncError,
     lastDriftMs,
@@ -257,7 +277,7 @@ export function ListeningRoomPage() {
     currentUserId: detail?.currentUserId ?? null,
     currentUserName,
     hostOnlineInPresence,
-    onRefreshRoom: loadDetail,
+    onRefreshRoom: () => loadDetail(true),
   });
 
   const {
@@ -541,6 +561,18 @@ export function ListeningRoomPage() {
         </div>
       </header>
 
+      {roomClosed && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cadence-warning-border)] bg-[var(--cadence-warning-bg)] px-4 py-3 text-xs text-[var(--cadence-text)]"
+        >
+          <span>This listening room has been closed by the host.</span>
+          <LinkButton to="/rooms" variant="secondary" size="sm">
+            Back to Listening Rooms
+          </LinkButton>
+        </div>
+      )}
+
       {combinedError && (
         <div
           role="alert"
@@ -749,17 +781,45 @@ export function ListeningRoomPage() {
                     max={stageDuration || 1}
                     step={0.1}
                     disabled={!canControlPlayback}
-                    value={Math.min(currentTime, stageDuration || 1)}
+                    value={Math.min(seekDraft ?? currentTime, stageDuration || 1)}
                     onChange={(e) => {
-                      if (canControlPlayback) {
-                        void hostSeek(Number(e.target.value));
+                      if (!canControlPlayback) return;
+                      const nextSec = Number(e.target.value);
+                      setSeekDraft(nextSec);
+                      if (seekCommitTimerRef.current !== null) {
+                        window.clearTimeout(seekCommitTimerRef.current);
                       }
+                      seekCommitTimerRef.current = window.setTimeout(() => {
+                        seekCommitTimerRef.current = null;
+                        setSeekDraft(null);
+                        void hostSeek(nextSec);
+                      }, 180);
+                    }}
+                    onPointerUp={() => {
+                      if (!canControlPlayback || seekDraft === null) return;
+                      if (seekCommitTimerRef.current !== null) {
+                        window.clearTimeout(seekCommitTimerRef.current);
+                        seekCommitTimerRef.current = null;
+                      }
+                      const finalSec = seekDraft;
+                      setSeekDraft(null);
+                      void hostSeek(finalSec);
+                    }}
+                    onKeyUp={() => {
+                      if (!canControlPlayback || seekDraft === null) return;
+                      if (seekCommitTimerRef.current !== null) {
+                        window.clearTimeout(seekCommitTimerRef.current);
+                        seekCommitTimerRef.current = null;
+                      }
+                      const finalSec = seekDraft;
+                      setSeekDraft(null);
+                      void hostSeek(finalSec);
                     }}
                     aria-label="Shared playback progress"
                     className="h-2 w-full cursor-pointer accent-violet-500 disabled:cursor-not-allowed disabled:opacity-75"
                   />
                   <div className="flex items-center justify-between font-mono text-[11px] text-slate-400">
-                    <span>{formatTime(currentTime)}</span>
+                    <span>{formatTime(seekDraft ?? currentTime)}</span>
                     <span className="text-[10px] text-slate-500">
                       Drift: {lastDriftMs > 0 ? `+${lastDriftMs}` : lastDriftMs}ms
                     </span>

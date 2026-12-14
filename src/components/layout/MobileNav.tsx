@@ -1,12 +1,15 @@
 import { NavLink } from 'react-router-dom';
 import { Compass, Disc3, Home, Radio, Tv } from 'lucide-react';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+
+const useDemoRoutes = allowDemoMode && !isSupabaseConfigured;
 
 const MOBILE_ITEMS = [
   { label: 'Home', to: '/home', icon: Home },
   { label: 'Discover', to: '/discover', icon: Compass },
   { label: 'Player', to: '/player', icon: Disc3 },
   { label: 'Rooms', to: '/rooms', icon: Radio },
-  { label: 'Watch', to: '/watch/demo-party', icon: Tv },
+  { label: 'Watch', to: useDemoRoutes ? '/watch/demo-party' : '/watch', icon: Tv },
 ];
 
 export function MobileNav() {

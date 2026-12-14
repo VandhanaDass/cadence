@@ -193,6 +193,7 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
       .select(
         'id, name, description, artwork_url, host_id, room_type, is_public, is_active, invite_code, max_members, theme_id, created_at'
       )
+      .eq('is_public', true)
       .eq('is_active', true)
       .eq('room_type', 'audio')
       .order('created_at', { ascending: false })

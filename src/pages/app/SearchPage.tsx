@@ -10,8 +10,8 @@ import { EmptyState } from '@/components/ui/StateViews';
 import { TrackCard } from '@/components/ui/TrackCard';
 import { useLibrary } from '@/context/LibraryContext';
 import { usePlayer } from '@/context/PlayerContext';
-import { SAMPLE_ROOMS } from '@/data/mockUiData';
-import type { YouTubeLanguageFilter } from '@/types';
+import { fetchActivePublicRooms } from '@/services/roomsService';
+import type { RoomSummary, YouTubeLanguageFilter } from '@/types';
 
 export function SearchPage() {
   const [searchParams] = useSearchParams();
@@ -21,6 +21,21 @@ export function SearchPage() {
   const [query, setQuery] = useState(searchParams.get('q') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get('q') ?? '');
   const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>('all');
+  const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchActivePublicRooms()
+      .then((res) => {
+        if (active) setPublicRooms(res.rooms);
+      })
+      .catch(() => {
+        if (active) setPublicRooms([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -45,14 +60,15 @@ export function SearchPage() {
 
   const matchingRooms = useMemo(
     () =>
-      SAMPLE_ROOMS.filter(
+      publicRooms.filter(
         (r) =>
           !q ||
           r.name.toLowerCase().includes(q) ||
           r.inviteCode.toLowerCase().includes(q) ||
-          r.genre.toLowerCase().includes(q)
+          r.description.toLowerCase().includes(q) ||
+          r.hostName.toLowerCase().includes(q)
       ),
-    [q]
+    [publicRooms, q]
   );
 
   const matchingPlaylists = useMemo(

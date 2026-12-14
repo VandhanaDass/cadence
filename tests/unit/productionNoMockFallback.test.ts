@@ -36,22 +36,20 @@ vi.mock('@/lib/supabase', () => ({
           }),
         };
       }
-      return {
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              order: () => ({
-                limit: async () => ({ data: null, error: new Error('Simulated DB error') }),
-              }),
-            }),
-            order: () => ({
-              limit: async () => ({ data: null, error: new Error('Simulated DB error') }),
-            }),
-          }),
+      const makeChain = (): Record<string, unknown> => {
+        const chain: Record<string, unknown> = {
+          eq: () => chain,
           or: () => ({
             order: async () => ({ data: null, error: new Error('Simulated DB error') }),
           }),
-        }),
+          order: () => ({
+            limit: async () => ({ data: null, error: new Error('Simulated DB error') }),
+          }),
+        };
+        return chain;
+      };
+      return {
+        select: () => makeChain(),
       };
     },
   }),

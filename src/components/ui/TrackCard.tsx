@@ -14,7 +14,7 @@ interface TrackCardProps {
 }
 
 export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
-  const { currentTrack, isPlaying, playTrack, addToQueue } = usePlayer();
+  const { currentTrack, isPlaying, playTrack, addToQueue, catalog } = usePlayer();
   const {
     isFavorite,
     toggleFavorite,
@@ -29,15 +29,25 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
   const [addedToPlaylistName, setAddedToPlaylistName] = useState<string | null>(null);
 
-  const isCurrent = currentTrack?.id === track.id;
+  const persistedMatch =
+    track.youtubeVideoId
+      ? catalog.find(
+          (c) => c.youtubeVideoId === track.youtubeVideoId && !c.id.startsWith('yt:')
+        )
+      : undefined;
+  const libraryTrackId = persistedMatch?.id ?? track.id;
+
+  const isCurrent =
+    currentTrack?.id === track.id ||
+    (Boolean(track.youtubeVideoId) && currentTrack?.youtubeVideoId === track.youtubeVideoId);
   const isThisPlaying = isCurrent && isPlaying;
-  const liked = isFavorite(track.id);
-  const saved = isSavedTrack(track.id);
+  const liked = isFavorite(libraryTrackId);
+  const saved = isSavedTrack(libraryTrackId);
   const ownedPlaylists = playlists.filter((p) => p.isOwner);
 
   async function handleHeartClick() {
     const wasLiked = liked;
-    await toggleFavorite(track.id);
+    await toggleFavorite(libraryTrackId, track);
     if (!wasLiked) {
       setHeartPopped(true);
       setTimeout(() => setHeartPopped(false), 420);
@@ -51,7 +61,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   }
 
   async function handleAddToPlaylist(playlistId: string, playlistName: string) {
-    await addTrackToPlaylist(playlistId, track.id);
+    await addTrackToPlaylist(playlistId, libraryTrackId, track);
     setPlaylistMenuOpen(false);
     setAddedToPlaylistName(playlistName);
     setTimeout(() => setAddedToPlaylistName(null), 1800);
@@ -67,7 +77,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
       ) : (
         <div className="max-h-44 space-y-1 overflow-y-auto">
           {ownedPlaylists.map((pl) => {
-            const alreadyIn = pl.trackIds.includes(track.id);
+            const alreadyIn = pl.trackIds.includes(libraryTrackId);
             return (
               <button
                 key={pl.id}
@@ -126,7 +136,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
 
           <button
             type="button"
-            onClick={() => void toggleSavedTrack(track.id)}
+            onClick={() => void toggleSavedTrack(libraryTrackId, track)}
             aria-label={saved ? `Remove ${track.title} from library` : `Save ${track.title} to library`}
             aria-pressed={saved}
             title={saved ? 'Remove from library' : 'Save to library'}
@@ -250,7 +260,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={() => void toggleSavedTrack(track.id)}
+              onClick={() => void toggleSavedTrack(libraryTrackId, track)}
               aria-label={saved ? `Remove ${track.title} from library` : `Save ${track.title} to library`}
               aria-pressed={saved}
               title={saved ? 'Remove from library' : 'Save to library'}

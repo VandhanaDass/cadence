@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { DEMO_NOTIF_KEY } from '@/hooks/useRoomSocial';
 import { getSupabaseClient } from '@/lib/supabase';
 import {
@@ -29,21 +30,24 @@ function writeDemoNotifs(items: AppNotification[]) {
 }
 
 export function NotificationBell() {
+  const { user, authStatus } = useAuth();
+  const authUserId = user?.id ?? null;
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
 
   const loadItems = useCallback(async () => {
     const supabase = getSupabaseClient();
     if (supabase) {
-      const { data } = await supabase.auth.getUser();
-      if (data?.user) {
+      if (authUserId) {
         const rows = await fetchNotifications();
         setItems(rows);
-        return;
+      } else {
+        setItems([]);
       }
+      return;
     }
     setItems(readDemoNotifs());
-  }, []);
+  }, [authUserId]);
 
   useEffect(() => {
     void loadItems();
@@ -55,38 +59,35 @@ export function NotificationBell() {
     window.addEventListener('storage', onLocalEvent);
 
     const supabase = getSupabaseClient();
-    let cleanupRealtime = () => {};
-    if (supabase) {
-      void supabase.auth.getUser().then(({ data }) => {
-        const uid = data?.user?.id;
-        if (!uid) return;
-        const channel = supabase
-          .channel(`user-notifications:${uid}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'notifications',
-              filter: `user_id=eq.${uid}`,
-            },
-            () => {
-              void loadItems();
-            }
-          )
-          .subscribe();
-        cleanupRealtime = () => {
-          void supabase.removeChannel(channel);
-        };
-      });
+    if (!supabase || !authUserId || authStatus !== 'authenticated') {
+      return () => {
+        window.removeEventListener('cadence:notifications-updated', onLocalEvent);
+        window.removeEventListener('storage', onLocalEvent);
+      };
     }
+
+    const channel = supabase
+      .channel(`user-notifications:${authUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${authUserId}`,
+        },
+        () => {
+          void loadItems();
+        }
+      )
+      .subscribe();
 
     return () => {
       window.removeEventListener('cadence:notifications-updated', onLocalEvent);
       window.removeEventListener('storage', onLocalEvent);
-      cleanupRealtime();
+      void supabase.removeChannel(channel);
     };
-  }, [loadItems]);
+  }, [authStatus, authUserId, loadItems]);
 
   const unreadCount = items.filter((n) => !n.isRead).length;
 

@@ -1,10 +1,11 @@
 import { getSupabaseClient } from '@/lib/supabase';
 import { isSupabaseConfigured } from '@/lib/env';
-import type { FriendActivityItem, SamplePlaylist, SampleRoom, SampleTrack } from '@/data/mockUiData';
+import type { FriendActivityItem, SamplePlaylist, SampleRoom } from '@/data/mockUiData';
 import {
   fetchDiscoveryCatalogue,
 } from '@/services/tracksService';
 import type { ArtistSummary, GenreSummary } from '@/services/musicProvider';
+import type { PlayerTrack } from '@/types';
 
 export type DataSourceKind = 'supabase' | 'sample';
 
@@ -21,8 +22,8 @@ export interface DashboardData {
   profile: DashboardProfile;
   authState: 'authenticated' | 'signed_out' | 'unconfigured';
   showListeningActivity: boolean;
-  recentlyPlayed: { items: SampleTrack[]; source: DataSourceKind; isRealHistory: boolean };
-  recommended: { items: SampleTrack[]; source: DataSourceKind; label: string };
+  recentlyPlayed: { items: PlayerTrack[]; source: DataSourceKind; isRealHistory: boolean };
+  recommended: { items: PlayerTrack[]; source: DataSourceKind; label: string };
   popularArtists: { items: ArtistSummary[]; source: DataSourceKind };
   popularGenres: { items: GenreSummary[]; source: DataSourceKind };
   popularPlaylists: { items: SamplePlaylist[]; source: DataSourceKind };
@@ -44,24 +45,31 @@ const ACCENT_PAIRS: Array<[string, string]> = [
   ['#9333ea', '#2563eb'],
 ];
 
-function mapDbTrack(row: Record<string, unknown>, index: number): SampleTrack {
+function mapDbTrack(row: Record<string, unknown>, index: number): PlayerTrack {
   const [from, to] = ACCENT_PAIRS[index % ACCENT_PAIRS.length];
   const durationSeconds = Number(row.duration_seconds ?? 180);
+  const ytId = row.youtube_video_id ? String(row.youtube_video_id) : undefined;
+  const isYt = row.provider === 'youtube' || Boolean(ytId);
+  const watchUrl = ytId ? `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}` : undefined;
   return {
     id: String(row.id ?? `db-trk-${index}`),
     title: String(row.title ?? 'Untitled Track'),
     artist: String(row.artist_name ?? row.artist ?? 'Unknown Artist'),
-    album: String(row.album ?? 'Single'),
-    genre: String(row.genre ?? 'Music'),
+    album: String(row.album ?? (isYt ? 'YouTube Music' : 'Single')),
+    genre: String(row.genre ?? (isYt ? 'YouTube Music' : 'Music')),
     duration: formatDuration(durationSeconds),
     durationSeconds,
-    bpm: Number(row.bpm ?? 100),
+    bpm: isYt ? 0 : Number(row.bpm ?? 100),
     artworkUrl: row.artwork_url ? String(row.artwork_url) : null,
-    audioUrl: row.audio_url ? String(row.audio_url) : '',
+    audioUrl: row.audio_url ? String(row.audio_url) : watchUrl ?? '',
     gradientFrom: from,
     gradientTo: to,
     isFavorite: false,
-    sourceNote: String(row.source_info ?? 'Supabase Catalogue'),
+    sourceNote: String(row.source_info ?? (isYt ? 'Official YouTube IFrame Player' : 'Supabase Catalogue')),
+    provider: isYt ? 'youtube' : 'html5',
+    youtubeVideoId: ytId,
+    youtubeUrl: watchUrl,
+    embeddable: row.embeddable !== undefined ? Boolean(row.embeddable) : true,
   };
 }
 
@@ -139,7 +147,7 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
         supabase
           .from('listening_history')
           .select(
-            'track_id, played_at, tracks(id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info)'
+            'track_id, played_at, tracks(id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info, provider, youtube_video_id, embeddable)'
           )
           .eq('user_id', user.id)
           .order('played_at', { ascending: false })
@@ -184,7 +192,7 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
 
       if (!historyRes.error && historyRes.data && historyRes.data.length > 0) {
         const seenIds = new Set<string>();
-        const mappedHistory: SampleTrack[] = [];
+        const mappedHistory: PlayerTrack[] = [];
         historyRes.data.forEach((entry, idx) => {
           const trackObj = (entry as Record<string, unknown>).tracks as
             | Record<string, unknown>
@@ -217,6 +225,7 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
       .select('id, name, description, is_public, invite_code, max_members')
       .eq('is_public', true)
       .eq('is_active', true)
+      .eq('room_type', 'audio')
       .order('created_at', { ascending: false })
       .limit(4);
 

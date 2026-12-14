@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { useAuth } from '@/context/AuthContext';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 
 const PRIMARY_NAV = [
   { label: 'Home', to: '/home', icon: Home },
@@ -30,11 +31,21 @@ const LIBRARY_NAV = [
   { label: 'Favourites', to: '/favorites', icon: Heart },
 ];
 
+const useDemoRoutes = allowDemoMode && !isSupabaseConfigured;
+
 const SOCIAL_NAV = [
   { label: 'Listening Rooms', to: '/rooms', icon: Users },
   { label: 'Create Room', to: '/rooms/create', icon: PlusCircle },
-  { label: 'Live Room', to: '/rooms/demo-midnight-lofi', icon: Radio },
-  { label: 'Watch Party', to: '/watch/demo-party', icon: Tv },
+  {
+    label: useDemoRoutes ? 'Live Room' : 'Join Room',
+    to: useDemoRoutes ? '/rooms/demo-midnight-lofi' : '/rooms/join',
+    icon: Radio,
+  },
+  {
+    label: 'Watch Party',
+    to: useDemoRoutes ? '/watch/demo-party' : '/watch',
+    icon: Tv,
+  },
 ];
 
 const ACCOUNT_NAV = [

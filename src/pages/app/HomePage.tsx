@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/StateViews';
 import { TrackCard } from '@/components/ui/TrackCard';
 import { useAuth } from '@/context/AuthContext';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import {
   fetchHomeDashboardData,
   type DashboardData,
@@ -55,6 +56,8 @@ function getGreetingPrefix(): string {
   return 'Good evening';
 }
 
+const useDemoWatchShortcut = allowDemoMode && !isSupabaseConfigured;
+
 const QUICK_SHORTCUTS = [
   { label: 'Discover', to: '/discover', icon: Compass },
   { label: 'Library', to: '/library', icon: Library },
@@ -62,7 +65,7 @@ const QUICK_SHORTCUTS = [
   { label: 'Playlists', to: '/playlists', icon: ListMusic },
   { label: 'Favourites', to: '/favorites', icon: Heart },
   { label: 'Rooms Hub', to: '/rooms', icon: Users },
-  { label: 'Watch Party', to: '/watch/demo-party', icon: Tv },
+  { label: 'Watch Party', to: useDemoWatchShortcut ? '/watch/demo-party' : '/watch', icon: Tv },
   { label: 'Profile', to: '/profile', icon: User },
   { label: 'Settings', to: '/settings', icon: Settings },
 ] as const;

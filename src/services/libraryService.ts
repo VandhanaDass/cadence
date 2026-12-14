@@ -2,6 +2,7 @@ import { SAMPLE_PLAYLISTS, SAMPLE_TRACKS } from '@/data/mockUiData';
 import { validateAvatarFile } from '@/lib/authValidation';
 import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
+import { mapSupabaseTrackRow, registerCatalogTracks } from '@/services/musicProvider';
 import type { LibraryPlaylist, LibraryStorageMode } from '@/types';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -334,6 +335,40 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
           updatedAt: String(row.updated_at),
         };
       });
+
+      const referencedTrackIds = Array.from(
+        new Set([
+          ...favoriteIds,
+          ...savedTrackIds,
+          ...recentHistoryIds,
+          ...playlists.flatMap((pl) => pl.trackIds),
+        ])
+      ).filter((id) => UUID_REGEX.test(id));
+
+      if (referencedTrackIds.length > 0) {
+        try {
+          const tracksQuery = supabase
+            .from('tracks')
+            .select(
+              'id, title, artist_name, artwork_url, audio_url, duration_seconds, genre, source_info, provider, youtube_video_id, embeddable'
+            );
+          if (tracksQuery && typeof tracksQuery.in === 'function') {
+            const { data: hydratedRows, error: hydrateErr } = await tracksQuery.in(
+              'id',
+              referencedTrackIds
+            );
+            if (!hydrateErr && Array.isArray(hydratedRows) && hydratedRows.length > 0) {
+              registerCatalogTracks(
+                hydratedRows.map((row, idx) =>
+                  mapSupabaseTrackRow(row as Record<string, unknown>, idx)
+                )
+              );
+            }
+          }
+        } catch {
+          // Non-fatal: base catalogue already loads recent tracks
+        }
+      }
 
       return {
         favoriteIds,

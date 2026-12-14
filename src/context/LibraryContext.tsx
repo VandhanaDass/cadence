@@ -23,7 +23,9 @@ import {
   updatePlaylistRecord,
   type PlaylistInput,
 } from '@/services/libraryService';
-import type { LibraryPlaylist, LibraryStorageMode } from '@/types';
+import { registerCatalogTracks } from '@/services/musicProvider';
+import { ensureTrackUuidInSupabase, isUuidString } from '@/services/roomSyncService';
+import type { LibraryPlaylist, LibraryStorageMode, PlayerTrack } from '@/types';
 
 interface LibraryContextValue {
   favoriteIds: Set<string>;
@@ -35,12 +37,12 @@ interface LibraryContextValue {
   error: string | null;
   isFavorite: (trackId: string) => boolean;
   isSavedTrack: (trackId: string) => boolean;
-  toggleFavorite: (trackId: string) => Promise<void>;
-  toggleSavedTrack: (trackId: string) => Promise<void>;
+  toggleFavorite: (trackId: string, track?: PlayerTrack) => Promise<void>;
+  toggleSavedTrack: (trackId: string, track?: PlayerTrack) => Promise<void>;
   createPlaylist: (input: PlaylistInput) => Promise<LibraryPlaylist>;
   updatePlaylist: (playlistId: string, input: PlaylistInput) => Promise<void>;
   deletePlaylist: (playlistId: string) => Promise<void>;
-  addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  addTrackToPlaylist: (playlistId: string, trackId: string, track?: PlayerTrack) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   moveTrackInPlaylist: (playlistId: string, fromIndex: number, direction: 'up' | 'down') => Promise<void>;
   refreshLibrary: () => Promise<void>;
@@ -56,6 +58,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const [favoriteIdList, setFavoriteIdList] = useState<string[]>([]);
   const [savedTrackIdList, setSavedTrackIdList] = useState<string[]>([]);
+  const [ytToUuidMap, setYtToUuidMap] = useState<Record<string, string>>({});
   const [recentHistoryIds, setRecentHistoryIds] = useState<string[]>([]);
   const [playlists, setPlaylists] = useState<LibraryPlaylist[]>([]);
   const playlistsRef = useRef<LibraryPlaylist[]>([]);
@@ -134,18 +137,43 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const favoriteIds = useMemo(() => new Set(favoriteIdList), [favoriteIdList]);
   const savedTrackIds = useMemo(() => new Set(savedTrackIdList), [savedTrackIdList]);
 
+  const resolveLookupId = useCallback(
+    (trackId: string) => ytToUuidMap[trackId] ?? trackId,
+    [ytToUuidMap]
+  );
+
+  const resolvePersistTrackId = useCallback(
+    async (trackId: string, track?: PlayerTrack): Promise<string> => {
+      const mapped = ytToUuidMap[trackId];
+      if (mapped) return mapped;
+      if (
+        storageMode === 'supabase' &&
+        !isUuidString(trackId) &&
+        track &&
+        (track.provider === 'youtube' || track.youtubeVideoId || trackId.startsWith('yt:'))
+      ) {
+        const uuid = await ensureTrackUuidInSupabase(track);
+        setYtToUuidMap((prev) => ({ ...prev, [trackId]: uuid }));
+        registerCatalogTracks([{ ...track, id: uuid }]);
+        return uuid;
+      }
+      return trackId;
+    },
+    [storageMode, ytToUuidMap]
+  );
+
   const isFavorite = useCallback(
-    (trackId: string) => favoriteIds.has(trackId),
-    [favoriteIds]
+    (trackId: string) => favoriteIds.has(trackId) || favoriteIds.has(resolveLookupId(trackId)),
+    [favoriteIds, resolveLookupId]
   );
 
   const isSavedTrack = useCallback(
-    (trackId: string) => savedTrackIds.has(trackId),
-    [savedTrackIds]
+    (trackId: string) => savedTrackIds.has(trackId) || savedTrackIds.has(resolveLookupId(trackId)),
+    [resolveLookupId, savedTrackIds]
   );
 
   const toggleFavorite = useCallback(
-    async (trackId: string) => {
+    async (trackId: string, track?: PlayerTrack) => {
       setError(null);
       if (storageMode === 'supabase' && !userId) {
         const msg = 'Sign in with your Cadence account to save favourites.';
@@ -154,15 +182,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return;
       }
       const previous = favoriteIdList;
-      const currently = previous.includes(trackId);
-      const optimistic = currently
-        ? previous.filter((id) => id !== trackId)
-        : Array.from(new Set([trackId, ...previous]));
-
-      setFavoriteIdList(optimistic);
-
       try {
-        const nextIds = await saveFavoriteToggle(trackId, currently, storageMode, userId);
+        const persistedId = await resolvePersistTrackId(trackId, track);
+        const currently = previous.includes(persistedId);
+        const optimistic = currently
+          ? previous.filter((id) => id !== persistedId)
+          : Array.from(new Set([persistedId, ...previous]));
+
+        setFavoriteIdList(optimistic);
+
+        const nextIds = await saveFavoriteToggle(persistedId, currently, storageMode, userId);
         setFavoriteIdList(nextIds);
         pushToast({
           title: currently ? 'Removed from Favourites' : 'Added to Favourites',
@@ -177,11 +206,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         pushToast({ title: 'Favourite update failed', description: msg, tone: 'error' });
       }
     },
-    [favoriteIdList, pushToast, storageMode, userId]
+    [favoriteIdList, pushToast, resolvePersistTrackId, storageMode, userId]
   );
 
   const toggleSavedTrack = useCallback(
-    async (trackId: string) => {
+    async (trackId: string, track?: PlayerTrack) => {
       setError(null);
       if (storageMode === 'supabase' && !userId) {
         const msg = 'Sign in with your Cadence account to save tracks.';
@@ -190,15 +219,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return;
       }
       const previous = savedTrackIdList;
-      const currently = previous.includes(trackId);
-      const optimistic = currently
-        ? previous.filter((id) => id !== trackId)
-        : Array.from(new Set([trackId, ...previous]));
-
-      setSavedTrackIdList(optimistic);
-
       try {
-        const nextIds = await saveSavedTrackToggle(trackId, currently, storageMode, userId);
+        const persistedId = await resolvePersistTrackId(trackId, track);
+        const currently = previous.includes(persistedId);
+        const optimistic = currently
+          ? previous.filter((id) => id !== persistedId)
+          : Array.from(new Set([persistedId, ...previous]));
+
+        setSavedTrackIdList(optimistic);
+
+        const nextIds = await saveSavedTrackToggle(persistedId, currently, storageMode, userId);
         setSavedTrackIdList(nextIds);
         pushToast({
           title: currently ? 'Removed from Library' : 'Saved to Library',
@@ -212,7 +242,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         pushToast({ title: 'Library update failed', description: msg, tone: 'error' });
       }
     },
-    [pushToast, savedTrackIdList, storageMode, userId]
+    [pushToast, resolvePersistTrackId, savedTrackIdList, storageMode, userId]
   );
 
   const createPlaylist = useCallback(
@@ -267,30 +297,31 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const addTrackToPlaylist = useCallback(
-    async (playlistId: string, trackId: string) => {
+    async (playlistId: string, trackId: string, track?: PlayerTrack) => {
       setError(null);
       const target = playlistsRef.current.find((pl) => pl.id === playlistId);
       if (!target) throw new Error('Playlist not found.');
       if (!target.isOwner) {
         throw new Error('Only the playlist owner can add tracks to this playlist.');
       }
-      if (target.trackIds.includes(trackId)) {
-        pushToast({ title: 'Already in playlist', tone: 'info', durationMs: 2000 });
-        return;
-      }
       const previousTrackIds = target.trackIds;
-      const optimisticTrackIds = [...previousTrackIds, trackId];
-      commitPlaylists((prev) =>
-        prev.map((pl) =>
-          pl.id === playlistId
-            ? { ...pl, trackIds: optimisticTrackIds, updatedAt: new Date().toISOString() }
-            : pl
-        )
-      );
       try {
+        const persistedId = await resolvePersistTrackId(trackId, track);
+        if (previousTrackIds.includes(persistedId)) {
+          pushToast({ title: 'Already in playlist', tone: 'info', durationMs: 2000 });
+          return;
+        }
+        const optimisticTrackIds = [...previousTrackIds, persistedId];
+        commitPlaylists((prev) =>
+          prev.map((pl) =>
+            pl.id === playlistId
+              ? { ...pl, trackIds: optimisticTrackIds, updatedAt: new Date().toISOString() }
+              : pl
+          )
+        );
         const nextTrackIds = await addTrackToPlaylistRecord(
           playlistId,
-          trackId,
+          persistedId,
           previousTrackIds,
           storageMode
         );
@@ -313,7 +344,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         pushToast({ title: 'Could not add track', description: msg, tone: 'error' });
       }
     },
-    [commitPlaylists, pushToast, storageMode]
+    [commitPlaylists, pushToast, resolvePersistTrackId, storageMode]
   );
 
   const removeTrackFromPlaylist = useCallback(

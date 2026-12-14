@@ -264,7 +264,8 @@ export async function fetchNotifications(): Promise<AppNotification[]> {
 export async function markNotificationReadRpc(id: string): Promise<void> {
   const supabase = getSupabaseClient();
   if (!supabase) return;
-  await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+  const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+  if (error) throw new Error(error.message);
 }
 
 export async function markAllNotificationsReadRpc(): Promise<void> {
@@ -272,9 +273,10 @@ export async function markAllNotificationsReadRpc(): Promise<void> {
   if (!supabase) return;
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user) return;
-  await supabase
+  const { error } = await supabase
     .from('notifications')
     .update({ is_read: true })
     .eq('user_id', userRes.user.id)
     .eq('is_read', false);
+  if (error) throw new Error(error.message);
 }

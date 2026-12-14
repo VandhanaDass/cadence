@@ -2,6 +2,7 @@ import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { SAMPLE_TRACKS } from '@/data/mockUiData';
 import { appendDemoListeningHistory } from '@/services/libraryService';
+import { ensureTrackUuidInSupabase, isUuidString } from '@/services/roomSyncService';
 import type { PlayerTrack } from '@/types';
 import {
   getActiveMusicProvider,
@@ -160,7 +161,10 @@ export function resetListeningHistoryCooldown(): void {
  * Records a listening history entry ONLY when a user is authenticated
  * and the `listening_history` table exists. Deduplicates rapid repeat triggers.
  */
-export async function recordListeningHistory(trackId: string): Promise<void> {
+export async function recordListeningHistory(
+  trackId: string,
+  track?: PlayerTrack
+): Promise<void> {
   if (!trackId) return;
   const now = Date.now();
   const prevMs = lastRecordedByTrack.get(trackId);
@@ -169,21 +173,21 @@ export async function recordListeningHistory(trackId: string): Promise<void> {
   }
   lastRecordedByTrack.set(trackId, now);
 
-  const emitHistoryEvent = () => {
+  const emitHistoryEvent = (recordedId: string) => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('cadence:history-updated', { detail: { trackId } })
+        new CustomEvent('cadence:history-updated', { detail: { trackId: recordedId } })
       );
     }
   };
 
   const supabase = getSupabaseClient();
-  if (!supabase || trackId.startsWith('yt:')) {
-    if (!allowDemoMode || (!supabase && isSupabaseConfigured)) {
+  if (!supabase) {
+    if (!allowDemoMode || isSupabaseConfigured) {
       return;
     }
     appendDemoListeningHistory(trackId);
-    emitHistoryEvent();
+    emitHistoryEvent(trackId);
     return;
   }
 
@@ -195,19 +199,28 @@ export async function recordListeningHistory(trackId: string): Promise<void> {
         return;
       }
       appendDemoListeningHistory(trackId);
-      emitHistoryEvent();
+      emitHistoryEvent(trackId);
       return;
+    }
+
+    let persistedTrackId = trackId;
+    if (!isUuidString(persistedTrackId)) {
+      if (track && (track.provider === 'youtube' || track.youtubeVideoId || trackId.startsWith('yt:'))) {
+        persistedTrackId = await ensureTrackUuidInSupabase(track);
+      } else {
+        return;
+      }
     }
 
     const { error } = await supabase.from('listening_history').insert({
       user_id: user.id,
-      track_id: trackId,
+      track_id: persistedTrackId,
       played_at: new Date(now).toISOString(),
     });
     if (!error) {
-      emitHistoryEvent();
+      emitHistoryEvent(persistedTrackId);
     }
   } catch {
-    // Non-blocking: listening_history may not be provisioned yet
+    // Non-blocking: listening_history or RPC may not be provisioned yet
   }
 }

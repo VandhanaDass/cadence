@@ -63,10 +63,12 @@ test.describe('Cadence E2E Critical Flows', () => {
     await hostPage.goto('/rooms/demo-midnight-lofi?name=HostA');
     await memberPage.goto('/rooms/demo-midnight-lofi?role=member&name=MemberB');
 
-    // Member controls are read-only
+    // Member controls are read-only (demo-midnight-lofi starts playing)
     await expect(memberPage.getByRole('button', { name: /Room (play|pause)/ })).toBeDisabled();
 
-    // Host starts playback -> member syncs
+    // Host pauses playback -> member syncs to Room play; host resumes -> member syncs to Room pause
+    await hostPage.getByRole('button', { name: 'Room pause' }).click();
+    await expect(memberPage.getByRole('button', { name: 'Room play' })).toBeVisible();
     await hostPage.getByRole('button', { name: 'Room play' }).click();
     await expect(memberPage.getByRole('button', { name: 'Room pause' })).toBeVisible();
 
@@ -306,7 +308,7 @@ test.describe('Cadence E2E Critical Flows', () => {
     const memberPage = await context.newPage();
     await memberPage.goto('/rooms/join');
     await memberPage.getByLabel('Invitation Code').fill(code);
-    await memberPage.getByRole('button', { name: 'Join with Code' }).click();
+    await memberPage.locator('form').getByRole('button', { name: 'Join Room' }).click();
 
     await expect(memberPage.getByRole('heading', { level: 1 })).toContainText('E2E Living Room');
     await hostPage.getByLabel('Room chat message').fill('Living Room Vibes!');

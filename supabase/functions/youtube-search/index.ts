@@ -35,6 +35,16 @@ function jsonResponse(payload: unknown, status = 200): Response {
 
 function checkRateLimit(clientKey: string): boolean {
   const now = Date.now();
+  if (ipRequests.size > 500) {
+    for (const [key, timestamps] of ipRequests.entries()) {
+      const active = timestamps.filter((ts) => now - ts < RATE_WINDOW_MS);
+      if (active.length === 0) {
+        ipRequests.delete(key);
+      } else {
+        ipRequests.set(key, active);
+      }
+    }
+  }
   const recent = (ipRequests.get(clientKey) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
   if (recent.length >= RATE_LIMIT_MAX) {
     ipRequests.set(clientKey, recent);
@@ -113,7 +123,21 @@ Deno.serve(async (req: Request) => {
   try {
     let params: SearchBody = {};
     if (req.method === 'POST') {
-      params = (await req.json()) as SearchBody;
+      try {
+        const parsed = (await req.json()) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return jsonResponse(
+            { error: 'invalid_request', message: 'Request body must be a JSON object.' },
+            400
+          );
+        }
+        params = parsed as SearchBody;
+      } catch {
+        return jsonResponse(
+          { error: 'invalid_json', message: 'Malformed JSON request body.' },
+          400
+        );
+      }
     } else {
       const url = new URL(req.url);
       params = {
@@ -140,10 +164,11 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'invalid_page_token', message: 'Malformed pageToken.' }, 400);
     }
 
-    const relevanceLanguage =
-      typeof params.relevanceLanguage === 'string' && VALID_LANGUAGES.has(params.relevanceLanguage.trim())
-        ? params.relevanceLanguage.trim()
-        : null;
+    const normalizedLang =
+      typeof params.relevanceLanguage === 'string'
+        ? params.relevanceLanguage.trim().toLowerCase()
+        : '';
+    const relevanceLanguage = VALID_LANGUAGES.has(normalizedLang) ? normalizedLang : null;
 
     const maxResults = Math.min(Math.max(Number(params.maxResults) || 12, 1), 20);
 
