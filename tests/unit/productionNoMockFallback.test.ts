@@ -21,11 +21,15 @@ vi.mock('@/lib/supabase', () => ({
     },
     from: (table: string) => {
       if (table === 'tracks') {
+        const tracksOrderChain = {
+          order: () => ({
+            limit: async () => ({ data: [], error: null }),
+          }),
+        };
         return {
           select: () => ({
-            order: () => ({
-              limit: async () => ({ data: [], error: null }),
-            }),
+            ...tracksOrderChain,
+            eq: () => tracksOrderChain,
           }),
         };
       }

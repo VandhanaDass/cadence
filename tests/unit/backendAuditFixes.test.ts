@@ -43,28 +43,45 @@ vi.mock('@/lib/supabase', () => ({
     }),
     from: (table: string) => {
       if (table === 'tracks') {
+        const orderChain = {
+          order: () => ({
+            limit: async () => ({
+              data: [
+                {
+                  id: YT_UUID,
+                  title: 'Vaseegara',
+                  artist_name: 'Bombay Jayashri',
+                  artwork_url: 'https://i.ytimg.com/vi/ew1fKCWb_M4/hqdefault.jpg',
+                  audio_url: 'https://www.youtube.com/watch?v=ew1fKCWb_M4',
+                  duration_seconds: 295,
+                  genre: 'YouTube · TA',
+                  source_info: 'Official YouTube IFrame Player',
+                  provider: 'youtube',
+                  youtube_video_id: 'ew1fKCWb_M4',
+                  embeddable: true,
+                },
+                {
+                  id: '00000000-0000-4000-8000-000000000001',
+                  title: 'Moonlit Cassette',
+                  artist_name: 'Kaito & Solis',
+                  artwork_url: null,
+                  audio_url: '/audio/moonlit-cassette.wav',
+                  duration_seconds: 16,
+                  genre: 'Lo-Fi Beats',
+                  source_info: 'Self-Created Original Synth WAV',
+                  provider: 'html5',
+                  youtube_video_id: null,
+                  embeddable: true,
+                },
+              ],
+              error: null,
+            }),
+          }),
+        };
         return {
           select: () => ({
-            order: () => ({
-              limit: async () => ({
-                data: [
-                  {
-                    id: YT_UUID,
-                    title: 'Vaseegara',
-                    artist_name: 'Bombay Jayashri',
-                    artwork_url: 'https://i.ytimg.com/vi/ew1fKCWb_M4/hqdefault.jpg',
-                    audio_url: 'https://www.youtube.com/watch?v=ew1fKCWb_M4',
-                    duration_seconds: 295,
-                    genre: 'YouTube · TA',
-                    source_info: 'Official YouTube IFrame Player',
-                    provider: 'youtube',
-                    youtube_video_id: 'ew1fKCWb_M4',
-                    embeddable: true,
-                  },
-                ],
-                error: null,
-              }),
-            }),
+            ...orderChain,
+            eq: () => orderChain,
           }),
         };
       }
@@ -117,17 +134,32 @@ describe('Backend Audit Regression Checks', () => {
     resetListeningHistoryCooldown();
   });
 
-  it('preserves YouTube provider metadata when loading Supabase catalogue tracks', async () => {
-    const catalogue = await supabaseMusicProvider.loadCatalogue();
-    expect(catalogue.source).toBe('supabase');
-    expect(catalogue.tracks).toHaveLength(1);
-    expect(catalogue.tracks[0]).toMatchObject({
+  it('preserves YouTube provider metadata in row mapping while excluding user YouTube tracks from public discovery', async () => {
+    const mapped = mapSupabaseTrackRow({
+      id: YT_UUID,
+      title: 'Vaseegara',
+      artist_name: 'Bombay Jayashri',
+      artwork_url: 'https://i.ytimg.com/vi/ew1fKCWb_M4/hqdefault.jpg',
+      audio_url: 'https://www.youtube.com/watch?v=ew1fKCWb_M4',
+      duration_seconds: 295,
+      genre: 'YouTube · TA',
+      source_info: 'Official YouTube IFrame Player',
+      provider: 'youtube',
+      youtube_video_id: 'ew1fKCWb_M4',
+      embeddable: true,
+    });
+    expect(mapped).toMatchObject({
       id: YT_UUID,
       provider: 'youtube',
       youtubeVideoId: 'ew1fKCWb_M4',
       youtubeUrl: 'https://www.youtube.com/watch?v=ew1fKCWb_M4',
       embeddable: true,
     });
+
+    const catalogue = await supabaseMusicProvider.loadCatalogue();
+    expect(catalogue.source).toBe('supabase');
+    expect(catalogue.tracks.some((t) => t.id === YT_UUID)).toBe(false);
+    expect(catalogue.tracks.map((t) => t.id)).toContain('00000000-0000-4000-8000-000000000001');
   });
 
   it('filters fetchActivePublicRooms strictly by is_public=true', async () => {

@@ -171,6 +171,7 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
         supabase
           .from('tracks')
           .select(tracksSelectExtended)
+          .eq('provider', 'html5')
           .order('created_at', { ascending: false })
           .limit(50),
         supabase.from('artists').select('id, name, bio, image_url').limit(24),
@@ -199,7 +200,10 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
         throw new Error(tracksRes.error.message);
       }
 
-      const rawTracks = tracksRes.data ?? [];
+      const rawTracks = (tracksRes.data ?? []).filter((row) => {
+        const rec = row as Record<string, unknown>;
+        return rec.provider !== 'youtube' && !rec.youtube_video_id;
+      });
       if (rawTracks.length === 0) {
         return {
           tracks: [],
@@ -355,6 +359,14 @@ export function registerCatalogTracks(tracks: PlayerTrack[]): void {
 
 export function getRegisteredCatalogTracks(): PlayerTrack[] {
   return Array.from(registeredCatalogTracks.values());
+}
+
+export function clearRegisteredCatalogTracks(): void {
+  if (registeredCatalogTracks.size === 0) return;
+  registeredCatalogTracks.clear();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('cadence:catalog-tracks-updated'));
+  }
 }
 
 export function mapSupabaseTrackRow(

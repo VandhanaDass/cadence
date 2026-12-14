@@ -130,27 +130,31 @@ vi.mock('@/lib/supabase', () => {
       }),
       from: (table: string) => {
         if (table === 'tracks') {
+          const orderChain = {
+            order: () => ({
+              limit: async () => ({
+                data: [
+                  {
+                    id: TRACK_A,
+                    title: 'First YT Track',
+                    artist_name: 'Artist A',
+                    duration_seconds: 200,
+                    genre: 'YouTube',
+                    audio_url: 'https://www.youtube.com/watch?v=vidOne00001',
+                    provider: 'youtube',
+                    youtube_video_id: 'vidOne00001',
+                    embeddable: true,
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          };
           return {
             select: () => ({
-              order: () => ({
-                limit: async () => ({
-                  data: [
-                    {
-                      id: TRACK_A,
-                      title: 'First YT Track',
-                      artist_name: 'Artist A',
-                      duration_seconds: 200,
-                      genre: 'YouTube',
-                      audio_url: 'https://www.youtube.com/watch?v=vidOne00001',
-                      provider: 'youtube',
-                      youtube_video_id: 'vidOne00001',
-                      embeddable: true,
-                    },
-                  ],
-                  error: null,
-                }),
-              }),
+              ...orderChain,
               eq: () => ({
+                ...orderChain,
                 maybeSingle: async () => ({
                   data: {
                     id: TRACK_A,

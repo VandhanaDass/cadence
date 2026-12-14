@@ -172,6 +172,18 @@ export function getSessionYouTubeTracks(): PlayerTrack[] {
   return Object.values(map);
 }
 
+export function clearSessionYouTubeTracks(): void {
+  memorySearchCache.clear();
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(TRACK_SESSION_CACHE_KEY);
+    window.sessionStorage.removeItem(SEARCH_SESSION_CACHE_KEY);
+    window.dispatchEvent(new CustomEvent('cadence:youtube-cache-updated'));
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 export function cacheSessionYouTubeTracks(tracks: PlayerTrack[]): void {
   if (typeof window === 'undefined' || tracks.length === 0) return;
   const existing = readSessionRecord<PlayerTrack>(TRACK_SESSION_CACHE_KEY);

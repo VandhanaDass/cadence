@@ -59,6 +59,26 @@ describe('authValidation helpers', () => {
       /Invalid email address or password/
     );
     expect(formatAuthError(new Error('Email not confirmed'))).toMatch(/verify your email/);
+    expect(
+      formatAuthError({
+        code: 'over_email_send_rate_limit',
+        message: 'email rate limit exceeded',
+        status: 429,
+      })
+    ).toMatch(/Verification email sending limit/i);
+    expect(
+      formatAuthError({
+        code: 'over_email_send_rate_limit',
+        message: 'For security purposes, you can only request this after 29 seconds.',
+        status: 429,
+      })
+    ).toBe('Please wait 29 seconds before requesting another verification email.');
+    expect(
+      formatAuthError({
+        status: 429,
+        message: 'Too many requests',
+      })
+    ).toBe('Too many attempts. Please wait a moment and try again.');
     expect(formatAuthError('otp_expired')).toMatch(/expired/i);
     expect(formatAuthError('session_not_found')).toMatch(/sign in again/i);
 

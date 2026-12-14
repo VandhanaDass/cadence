@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -189,30 +189,49 @@ describe('Mocked Supabase Authentication Integration', () => {
   });
 
   it('registers with email verification, handles duplicate emails, and allows resending confirmation', async () => {
-    renderHarness('/signup');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderHarness('/signup');
 
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Vandhana D' } });
-    fireEvent.change(screen.getByLabelText('Email address'), {
-      target: { value: 'vandhana@example.com' },
-    });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Cadence123' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Cadence123' } });
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+      fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Vandhana D' } });
+      fireEvent.change(screen.getByLabelText('Email address'), {
+        target: { value: 'vandhana@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Cadence123' } });
+      fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Cadence123' } });
+      fireEvent.click(screen.getByRole('checkbox'));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+      });
 
-    await waitFor(() =>
-      expect(screen.getByText(/Check your email inbox to confirm/)).toBeInTheDocument()
-    );
-    expect(mocks.signUp).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(screen.getByText(/Check your email inbox to confirm/)).toBeInTheDocument()
+      );
+      expect(mocks.signUp).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resend confirmation email' }));
-    await waitFor(() => expect(mocks.resend).toHaveBeenCalledTimes(1));
+      expect(
+        screen.getByRole('button', { name: 'Resend confirmation email (60s)' })
+      ).toBeDisabled();
 
-    mockState.signUpResult.duplicateObfuscated = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent(/already exists/i)
-    );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Resend confirmation email' }));
+      await waitFor(() => expect(mocks.resend).toHaveBeenCalledTimes(1));
+
+      mockState.signUpResult.duplicateObfuscated = true;
+      fireEvent.click(screen.getByRole('button', { name: 'Use different email' }));
+      fireEvent.change(screen.getByLabelText('Email address'), {
+        target: { value: 'existing@example.com' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+      await waitFor(() =>
+        expect(screen.getByRole('alert')).toHaveTextContent(/already exists/i)
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('signs in with valid credentials, handles invalid credentials, restores profile, and signs out', async () => {

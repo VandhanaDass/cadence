@@ -10,7 +10,8 @@ import {
 } from 'react';
 import { ExternalLink, Maximize2, Minimize2, Tv } from 'lucide-react';
 import { SAMPLE_TRACKS } from '@/data/mockUiData';
-import { allowDemoMode } from '@/lib/env';
+import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { useOptionalAuth } from '@/context/AuthContext';
 import { pickNextQueueIndex, reorderQueueItems } from '@/lib/playerQueue';
 import {
   getYouTubeIframeErrorMessage,
@@ -20,10 +21,14 @@ import {
   type YTPlayerInstance,
 } from '@/lib/youtubeIframeApi';
 import { ensureAudioAnalyser } from '@/services/audioAnalyser';
-import { getRegisteredCatalogTracks } from '@/services/musicProvider';
+import {
+  clearRegisteredCatalogTracks,
+  getRegisteredCatalogTracks,
+} from '@/services/musicProvider';
 import { fetchAvailableTracks, recordListeningHistory } from '@/services/tracksService';
 import {
   cacheSessionYouTubeTracks,
+  clearSessionYouTubeTracks,
   getSessionYouTubeTracks,
 } from '@/services/youtubeSearchService';
 import type { PlayerTrack, RepeatMode } from '@/types';
@@ -121,22 +126,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     shouldPlay: boolean;
   } | null>(null);
 
+  const auth = useOptionalAuth();
+  const shouldPreloadSample = allowDemoMode && !isSupabaseConfigured;
+
   const [baseCatalog, setBaseCatalog] = useState<PlayerTrack[]>(
-    allowDemoMode ? SAMPLE_TRACKS : []
+    shouldPreloadSample ? SAMPLE_TRACKS : []
   );
   const [ytCacheVersion, setYtCacheVersion] = useState(0);
   const [ytDockExpanded, setYtDockExpanded] = useState(false);
   const [catalogSource, setCatalogSource] = useState<'supabase' | 'sample'>(
-    allowDemoMode ? 'sample' : 'supabase'
+    shouldPreloadSample ? 'sample' : 'supabase'
   );
-  const [queue, setQueue] = useState<PlayerTrack[]>(allowDemoMode ? SAMPLE_TRACKS : []);
-  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [queue, setQueue] = useState<PlayerTrack[]>(shouldPreloadSample ? SAMPLE_TRACKS : []);
+  const [currentIndex, setCurrentIndex] = useState<number>(shouldPreloadSample ? 0 : -1);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(
-    allowDemoMode ? (SAMPLE_TRACKS[0]?.durationSeconds ?? 0) : 0
+    shouldPreloadSample ? (SAMPLE_TRACKS[0]?.durationSeconds ?? 0) : 0
   );
   const [volume, setVolumeState] = useState(0.8);
   const [isMuted, setIsMuted] = useState(false);
@@ -218,7 +226,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     repeatRef.current = repeat;
   }, [repeat]);
 
-  // Fetch catalog from Supabase if configured & available
+  // Fetch catalog from Supabase if configured & available.
+  // Only preload initial queue in local Demo Mode; in Supabase/Production mode,
+  // personal playback stays empty until the user selects a track or joins a room.
   useEffect(() => {
     let active = true;
     void fetchAvailableTracks()
@@ -226,8 +236,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         setBaseCatalog(res.tracks);
         setCatalogSource(res.source);
-        // Only replace initial queue if user hasn't started playing yet
-        if (!loadedTrackIdRef.current && res.tracks.length > 0) {
+        if (!loadedTrackIdRef.current && res.tracks.length > 0 && !isSupabaseConfigured && allowDemoMode) {
           setQueue(res.tracks);
           setCurrentIndex(0);
           setDuration(res.tracks[0].durationSeconds);
@@ -235,9 +244,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!active) return;
-        if (!allowDemoMode) {
+        if (!allowDemoMode || isSupabaseConfigured) {
           setBaseCatalog([]);
-          setQueue([]);
           setCatalogSource('supabase');
         }
       });
@@ -286,6 +294,61 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       ytPlayerRef.current = null;
     };
   }, [stopYouTubeTimePoll]);
+
+  const prevAuthIdentityRef = useRef<{ userId: string | null; status: string } | null>(null);
+  useEffect(() => {
+    if (!auth) return;
+    if (auth.authStatus === 'loading') return;
+
+    const currentIdentity = {
+      userId: auth.user?.id ?? null,
+      status: auth.authStatus,
+    };
+    const prev = prevAuthIdentityRef.current;
+    prevAuthIdentityRef.current = currentIdentity;
+
+    if (!prev) {
+      if (isSupabaseConfigured && !currentIdentity.userId && !loadedTrackIdRef.current) {
+        setQueue([]);
+        queueRef.current = [];
+        setCurrentIndex(-1);
+        currentIndexRef.current = -1;
+        setDuration(0);
+      }
+      return;
+    }
+
+    const userChanged = prev.userId !== currentIdentity.userId;
+    const signedOutFromSession =
+      prev.status === 'authenticated' && currentIdentity.status === 'signed_out';
+
+    if (userChanged || signedOutFromSession) {
+      audioRef.current?.pause();
+      audioRef.current?.removeAttribute('src');
+      stopYouTubeTimePoll();
+      try {
+        ytPlayerRef.current?.pauseVideo();
+      } catch {
+        // ignore if YouTube player is not ready
+      }
+      loadedTrackIdRef.current = null;
+      loadedUrlRef.current = null;
+      historyRecordedKeyRef.current = null;
+      playSessionKeyRef.current = null;
+      pendingRoomYtSyncRef.current = null;
+      clearRegisteredCatalogTracks();
+      clearSessionYouTubeTracks();
+      setQueue([]);
+      queueRef.current = [];
+      setCurrentIndex(-1);
+      currentIndexRef.current = -1;
+      setIsPlaying(false);
+      setIsLoading(false);
+      setCurrentTime(0);
+      setDuration(0);
+      setError(null);
+    }
+  }, [auth, stopYouTubeTimePoll]);
 
   const startAudioElement = useCallback(async (track: PlayerTrack) => {
     const audio = audioRef.current;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, AtSign, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { AuthCardLayout } from '@/components/auth/AuthCardLayout';
@@ -36,6 +36,20 @@ export function SignUpPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [pendingConfirmEmail, setPendingConfirmEmail] = useState<string | null>(null);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+  const hasResendCooldown = resendCooldownSec > 0;
+
+  useEffect(() => {
+    if (!hasResendCooldown) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSec((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasResendCooldown]);
+
+  const isDuplicatePendingSignup = Boolean(
+    pendingConfirmEmail && email.trim().toLowerCase() === pendingConfirmEmail.toLowerCase()
+  );
 
   const strength = getPasswordStrength(password);
 
@@ -67,7 +81,7 @@ export function SignUpPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || isDuplicatePendingSignup) return;
     setServerError(null);
     setSuccessMsg(null);
 
@@ -84,6 +98,7 @@ export function SignUpPage() {
 
       if (res.needsEmailConfirm) {
         setPendingConfirmEmail(email.trim());
+        setResendCooldownSec(60);
         setSuccessMsg(
           'Account created! Check your email inbox to confirm your address, then sign in to finish onboarding.'
         );
@@ -98,16 +113,25 @@ export function SignUpPage() {
   }
 
   async function handleResendEmail() {
-    if (!pendingConfirmEmail || resending) return;
+    if (!pendingConfirmEmail || resending || resendCooldownSec > 0) return;
     setResending(true);
     setServerError(null);
     try {
       await resendConfirmationEmail(pendingConfirmEmail);
+      setResendCooldownSec(60);
       setSuccessMsg(
         `Confirmation link re-sent to ${pendingConfirmEmail}. Please check your inbox and spam folder.`
       );
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Unable to resend confirmation email.');
+      const msg = err instanceof Error ? err.message : 'Unable to resend confirmation email.';
+      const waitMatch = msg.match(/wait\s+(\d+)\s+second/i);
+      if (waitMatch) {
+        const secs = Number(waitMatch[1]);
+        if (Number.isFinite(secs) && secs > 0) {
+          setResendCooldownSec(Math.min(60, secs));
+        }
+      }
+      setServerError(msg);
     } finally {
       setResending(false);
     }
@@ -158,11 +182,26 @@ export function SignUpPage() {
             <div className="ml-6 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                disabled={resending}
+                disabled={resending || resendCooldownSec > 0}
                 onClick={() => void handleResendEmail()}
-                className="text-xs font-semibold text-[var(--cadence-accent-primary)] hover:underline disabled:opacity-50 cursor-pointer"
+                className="text-xs font-semibold text-[var(--cadence-accent-primary)] hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
               >
-                {resending ? 'Sending...' : 'Resend confirmation email'}
+                {resending
+                  ? 'Sending...'
+                  : resendCooldownSec > 0
+                    ? `Resend confirmation email (${resendCooldownSec}s)`
+                    : 'Resend confirmation email'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingConfirmEmail(null);
+                  setResendCooldownSec(0);
+                  setSuccessMsg(null);
+                }}
+                className="text-xs font-medium text-[var(--cadence-text-muted)] hover:underline cursor-pointer"
+              >
+                Use different email
               </button>
               <Link
                 to="/login"
@@ -313,9 +352,14 @@ export function SignUpPage() {
           variant="primary"
           size="lg"
           loading={submitting}
+          disabled={isDuplicatePendingSignup}
           className="w-full mt-2"
         >
-          {submitting ? 'Creating Account...' : 'Create Account'}
+          {submitting
+            ? 'Creating Account...'
+            : isDuplicatePendingSignup
+              ? 'Confirmation Email Sent'
+              : 'Create Account'}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </form>

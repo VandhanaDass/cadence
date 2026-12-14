@@ -94,35 +94,39 @@ vi.mock('@/lib/supabase', () => ({
     rpc: rpcSpy,
     from: (table: string) => {
       if (table === 'tracks') {
+        const tracksOrder = {
+          order: () => ({
+            limit: async () => ({
+              data: [
+                {
+                  id: TRACK_1,
+                  title: 'Moonlit Cassette',
+                  artist_name: 'Kaito & Solis',
+                  artwork_url: null,
+                  audio_url: '/audio/moonlit-cassette.wav',
+                  duration_seconds: 16,
+                  genre: 'Lo-Fi Beats',
+                  source_info: 'Supabase Catalogue',
+                },
+                {
+                  id: TRACK_2,
+                  title: 'Orbital Drift',
+                  artist_name: 'Vesper Wave',
+                  artwork_url: null,
+                  audio_url: '/audio/orbital-drift.wav',
+                  duration_seconds: 16,
+                  genre: 'Synthwave',
+                  source_info: 'Supabase Catalogue',
+                },
+              ],
+              error: null,
+            }),
+          }),
+        };
         return {
           select: () => ({
-            order: () => ({
-              limit: async () => ({
-                data: [
-                  {
-                    id: TRACK_1,
-                    title: 'Moonlit Cassette',
-                    artist_name: 'Kaito & Solis',
-                    artwork_url: null,
-                    audio_url: '/audio/moonlit-cassette.wav',
-                    duration_seconds: 16,
-                    genre: 'Lo-Fi Beats',
-                    source_info: 'Supabase Catalogue',
-                  },
-                  {
-                    id: TRACK_2,
-                    title: 'Orbital Drift',
-                    artist_name: 'Vesper Wave',
-                    artwork_url: null,
-                    audio_url: '/audio/orbital-drift.wav',
-                    duration_seconds: 16,
-                    genre: 'Synthwave',
-                    source_info: 'Supabase Catalogue',
-                  },
-                ],
-                error: null,
-              }),
-            }),
+            ...tracksOrder,
+            eq: () => tracksOrder,
           }),
         };
       }

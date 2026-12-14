@@ -100,7 +100,18 @@ export function validateAvatarFile(file: File): string | null {
 }
 
 export function formatAuthError(error: unknown, fallback = 'Authentication request failed.'): string {
-  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const errObj =
+    typeof error === 'object' && error !== null
+      ? (error as { message?: unknown; code?: unknown; status?: unknown })
+      : null;
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof errObj?.message === 'string'
+        ? errObj.message
+        : String(error ?? '');
+  const code = typeof errObj?.code === 'string' ? errObj.code.toLowerCase() : '';
+  const status = typeof errObj?.status === 'number' ? errObj.status : null;
   const lower = raw.toLowerCase();
 
   if (lower.includes('user already registered') || lower.includes('already exists')) {
@@ -112,7 +123,21 @@ export function formatAuthError(error: unknown, fallback = 'Authentication reque
   if (lower.includes('email not confirmed')) {
     return 'Please verify your email address from your inbox before signing in.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+  const securityWaitMatch = raw.match(/only request this after\s+(\d+)\s+second/i);
+  if (securityWaitMatch) {
+    const secs = Number(securityWaitMatch[1]);
+    return Number.isFinite(secs) && secs > 0
+      ? `Please wait ${secs} second${secs === 1 ? '' : 's'} before requesting another verification email.`
+      : 'Please wait a moment before requesting another verification email.';
+  }
+  if (
+    code === 'over_email_send_rate_limit' ||
+    lower.includes('over_email_send_rate_limit') ||
+    lower.includes('email rate limit exceeded')
+  ) {
+    return 'Verification email sending limit is temporarily reached. Please wait a bit before signing up again, or ask the site owner to verify SMTP email configuration.';
+  }
+  if (status === 429 || lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Too many attempts. Please wait a moment and try again.';
   }
   if (lower.includes('password should be at least')) {
