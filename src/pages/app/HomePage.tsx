@@ -20,6 +20,7 @@ import { AnimatedMusicBackdrop } from '@/components/common/AnimatedMusicBackdrop
 import { Badge } from '@/components/common/Badge';
 import { LinkButton } from '@/components/common/Button';
 import { MusicIllustration } from '@/components/common/MusicIllustration';
+import { TAMIL_DISCOVERY_CATEGORIES } from '@/components/media/TamilMusicDiscoverySection';
 import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { ArtistCard, GenrePillCard } from '@/components/ui/ArtistCard';
 import { PlaylistCard } from '@/components/ui/PlaylistCard';
@@ -34,7 +35,6 @@ import {
 } from '@/components/ui/StateViews';
 import { TrackCard } from '@/components/ui/TrackCard';
 import { useAuth } from '@/context/AuthContext';
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import {
   fetchHomeDashboardData,
   type DashboardData,
@@ -56,23 +56,24 @@ function getGreetingPrefix(): string {
   return 'Good evening';
 }
 
-const useDemoWatchShortcut = allowDemoMode && !isSupabaseConfigured;
-
-const QUICK_SHORTCUTS = [
-  { label: 'Discover', to: '/discover', icon: Compass },
-  { label: 'Library', to: '/library', icon: Library },
-  { label: 'Player', to: '/player', icon: Disc3 },
-  { label: 'Playlists', to: '/playlists', icon: ListMusic },
-  { label: 'Favourites', to: '/favorites', icon: Heart },
-  { label: 'Rooms Hub', to: '/rooms', icon: Users },
-  { label: 'Watch Party', to: useDemoWatchShortcut ? '/watch/demo-party' : '/watch', icon: Tv },
-  { label: 'Profile', to: '/profile', icon: User },
-  { label: 'Settings', to: '/settings', icon: Settings },
-] as const;
+function getQuickShortcuts(isDemoMode: boolean) {
+  return [
+    { label: 'Discover', to: '/discover', icon: Compass },
+    { label: 'Library', to: '/library', icon: Library },
+    { label: 'Player', to: '/player', icon: Disc3 },
+    { label: 'Playlists', to: '/playlists', icon: ListMusic },
+    { label: 'Favourites', to: '/favorites', icon: Heart },
+    { label: 'Rooms Hub', to: '/rooms', icon: Users },
+    { label: 'Watch Party', to: isDemoMode ? '/watch/demo-party' : '/watch', icon: Tv },
+    { label: 'Profile', to: '/profile', icon: User },
+    { label: 'Settings', to: '/settings', icon: Settings },
+  ] as const;
+}
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { authStatus, profile: authProfile, settings } = useAuth();
+  const { authStatus, isDemoMode, profile: authProfile, settings } = useAuth();
+  const quickShortcuts = useMemo(() => getQuickShortcuts(isDemoMode), [isDemoMode]);
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [fetchStatus, setFetchStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -176,7 +177,7 @@ export function HomePage() {
 
       {/* B. Quick-Access Shortcuts */}
       <section aria-label="Quick shortcuts" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
-        {QUICK_SHORTCUTS.map((item) => {
+        {quickShortcuts.map((item) => {
           const Icon = item.icon;
           return (
             <Link
@@ -235,6 +236,38 @@ export function HomePage() {
 
       {effectiveState === 'ready' && data && (
         <>
+          {/* B2. Real Tamil Music Discovery Spotlight */}
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <SectionHeader
+                title="Tamil Music Discovery"
+                subtitle="Jump straight into real Tamil hits, melodies, romantic tracks, classics, indie & latest releases via YouTube"
+                actionLabel="Open Tamil Discovery"
+                actionTo="/discover?lang=ta"
+              />
+              <Badge variant="violet">Real YouTube Search</Badge>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {TAMIL_DISCOVERY_CATEGORIES.map((category) => (
+                <Link
+                  key={category.id}
+                  to={`/discover?lang=ta&tamil=${encodeURIComponent(category.id)}`}
+                  className="cadence-surface flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 transition hover:-translate-y-0.5 hover:border-[var(--cadence-accent-soft-border)]"
+                >
+                  <div>
+                    <p className="font-display text-sm font-bold text-[var(--cadence-text)]">
+                      {category.label}
+                    </p>
+                    <p className="text-[11px] text-[var(--cadence-text-muted)]">
+                      {category.tamilLabel}
+                    </p>
+                  </div>
+                  <Badge variant="cyan">Explore</Badge>
+                </Link>
+              ))}
+            </div>
+          </section>
+
           {/* C. Popular Genres */}
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -284,10 +317,10 @@ export function HomePage() {
 
             {data.recommended.items.length === 0 ? (
               <EmptyState
-                title="No tracks available"
-                description="Add authorized tracks in Supabase or browse Demo Discovery."
-                actionLabel="Go to Discover"
-                onAction={() => navigate('/discover')}
+                title="No tracks saved to your catalogue yet"
+                description="Search real Tamil & global tracks in Music Discovery using the YouTube player."
+                actionLabel="Discover Tamil & YouTube Music"
+                onAction={() => navigate('/discover?lang=ta')}
               />
             ) : (
               <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -340,8 +373,8 @@ export function HomePage() {
                     ? 'Play a track in Discover to record real playback history to your account.'
                     : 'Real listening history is saved when connected to a signed-in Supabase account.'
                 }
-                actionLabel="Explore Demo Tracks"
-                onAction={() => navigate('/discover')}
+                actionLabel={isDemoMode ? 'Explore Demo Tracks' : 'Discover Tamil & Music'}
+                onAction={() => navigate(isDemoMode ? '/discover' : '/discover?lang=ta')}
               />
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
@@ -394,9 +427,13 @@ export function HomePage() {
                 <EmptyState
                   icon={Radio}
                   title="No active public rooms on backend"
-                  description="We never fabricate live listener counts. Create a room or try the local multi-tab Demo Room."
-                  actionLabel="Open Listening Rooms"
-                  onAction={() => navigate('/rooms')}
+                  description={
+                    isDemoMode
+                      ? 'No active backend rooms right now. Create a room or try the local multi-tab Demo Sandbox Room.'
+                      : 'No active public rooms are currently open in Supabase. Create a listening room and invite friends!'
+                  }
+                  actionLabel={isDemoMode ? 'Open Listening Rooms' : 'Create Listening Room'}
+                  onAction={() => navigate(isDemoMode ? '/rooms' : '/rooms/create')}
                 />
               ) : (
                 <div className="grid gap-5 md:grid-cols-2">
@@ -446,8 +483,12 @@ export function HomePage() {
                       enabled, friends who opt into activity visibility will appear live.
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      <LinkButton to="/rooms/demo-midnight-lofi" variant="secondary" size="sm">
-                        Try Multi-Tab Room
+                      <LinkButton
+                        to={isDemoMode ? '/rooms/demo-midnight-lofi' : '/rooms'}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        {isDemoMode ? 'Try Multi-Tab Room' : 'Browse Listening Rooms'}
                       </LinkButton>
                       <LinkButton to="/settings" variant="ghost" size="sm">
                         Privacy Controls
@@ -493,8 +534,12 @@ export function HomePage() {
                     IFrame Player API.
                   </p>
                 </div>
-                <LinkButton to="/watch/demo-party" variant="secondary" size="sm">
-                  Launch Watch Party
+                <LinkButton
+                  to={isDemoMode ? '/watch/demo-party' : '/watch'}
+                  variant="secondary"
+                  size="sm"
+                >
+                  {isDemoMode ? 'Launch Watch Party' : 'Open Watch Parties'}
                 </LinkButton>
               </div>
 

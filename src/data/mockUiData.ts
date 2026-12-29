@@ -36,7 +36,7 @@ export interface SampleRoom {
   currentTrack: string;
   currentArtist: string;
   genre: string;
-  participantCount: number;
+  participantCount: number | null;
   capacity: number;
   status: 'live' | 'paused';
   isPublic: boolean;
@@ -232,54 +232,38 @@ export const SAMPLE_PLAYLISTS: SamplePlaylist[] = [
 export const SAMPLE_ROOMS: SampleRoom[] = [
   {
     id: 'demo-midnight-lofi',
-    name: 'Midnight Analog Study',
-    description: 'Steady lo-fi instrumentals & quiet co-working chat.',
-    hostName: 'Aarav',
-    hostInitials: 'AA',
-    currentTrack: 'Moonlit Cassette',
-    currentArtist: 'Kaito & Solis',
-    genre: 'Lo-Fi Beats',
-    participantCount: 18,
+    name: 'Demo Sandbox Room (Local Audio)',
+    description: 'Local multi-tab Demo Mode sandbox using Cadence self-created WAV audio.',
+    hostName: 'Demo Host',
+    hostInitials: 'DH',
+    currentTrack: 'Self-Created Demo WAV Audio',
+    currentArtist: 'Demo Mode Sandbox',
+    genre: 'Demo Audio',
+    participantCount: null,
     capacity: 50,
     status: 'live',
     isPublic: true,
     inviteCode: 'SYN-4821',
-    gradientFrom: '#7c3aed',
-    gradientTo: '#38bdf8',
+    gradientFrom: '#ec4899',
+    gradientTo: '#a855f7',
   },
   {
-    id: 'demo-synth-drive',
-    name: 'Neon Highway FM',
-    description: 'Night-drive synthwave with synchronized track drops.',
-    hostName: 'Maya',
-    hostInitials: 'MY',
-    currentTrack: 'Orbital Drift',
-    currentArtist: 'Vesper Wave',
-    genre: 'Synthwave',
-    participantCount: 34,
-    capacity: 60,
-    status: 'live',
-    isPublic: true,
-    inviteCode: 'SYN-9043',
-    gradientFrom: '#4f46e5',
-    gradientTo: '#c084fc',
-  },
-  {
-    id: 'demo-deep-focus',
-    name: 'Deep Focus Architecture',
-    description: 'Invite-only ambient soundscapes for design sprints.',
-    hostName: 'Liam',
-    hostInitials: 'LM',
-    currentTrack: 'Glass Horizon',
-    currentArtist: 'Nora Halcyon',
-    genre: 'Ambient',
-    participantCount: 12,
-    capacity: 25,
+    id: 'demo-tamil-lounge',
+    name: 'Demo Tamil Listening Room',
+    description:
+      'Tamil-themed Demo Mode room template — open to search and queue real Tamil songs via YouTube.',
+    hostName: 'Demo Host',
+    hostInitials: 'TH',
+    currentTrack: 'Ready for YouTube Tamil Search',
+    currentArtist: 'Tamil Discovery Template',
+    genre: 'Tamil',
+    participantCount: null,
+    capacity: 50,
     status: 'paused',
-    isPublic: false,
-    inviteCode: 'SYN-2176',
-    gradientFrom: '#0284c7',
-    gradientTo: '#6366f1',
+    isPublic: true,
+    inviteCode: 'DEMO-TAMIL',
+    gradientFrom: '#f43f8e',
+    gradientTo: '#8b5cf6',
   },
 ];
 

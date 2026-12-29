@@ -4,6 +4,7 @@ import { Compass, Info, Play, Search, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { MusicIllustration } from '@/components/common/MusicIllustration';
+import { TamilMusicDiscoverySection } from '@/components/media/TamilMusicDiscoverySection';
 import { YouTubeSearchPanel } from '@/components/media/YouTubeSearchPanel';
 import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { ArtistCard, GenrePillCard } from '@/components/ui/ArtistCard';
@@ -31,12 +32,20 @@ import type { YouTubeLanguageFilter } from '@/types';
 type SortOption = 'newest' | 'title' | 'artist';
 type ScopeTab = 'all' | 'tracks' | 'artists' | 'playlists' | 'genres';
 
-const SEARCH_SUGGESTIONS = [
+const DEMO_SEARCH_SUGGESTIONS = [
   'Moonlit',
   'Synthwave',
   'Nora Halcyon',
   'Ambient',
   'Chillhop',
+] as const;
+
+const LIVE_SEARCH_SUGGESTIONS = [
+  'Tamil Hits',
+  'தமிழ் மெலடி',
+  'Vaseegara',
+  'Anirudh',
+  'A. R. Rahman',
 ] as const;
 
 export function DiscoverPage() {
@@ -45,13 +54,17 @@ export function DiscoverPage() {
 
   const initialQuery = searchParams.get('q') ?? '';
   const initialGenre = searchParams.get('genre') ?? 'All';
+  const initialTamilCategory = searchParams.get('tamil') ?? undefined;
+  const initialLangParam = searchParams.get('lang');
 
   const [searchInput, setSearchInput] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [selectedGenre, setSelectedGenre] = useState<string>(initialGenre);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [scopeTab, setScopeTab] = useState<ScopeTab>('all');
-  const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>('all');
+  const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>(
+    initialLangParam === 'ta' || initialTamilCategory ? 'ta' : 'all'
+  );
 
   const [catalogue, setCatalogue] = useState<DiscoveryCatalogueData | null>(null);
   const [fetchStatus, setFetchStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -172,11 +185,12 @@ export function DiscoverPage() {
               </Badge>
             </div>
             <h1 className="mt-3 font-display text-2xl font-bold text-[var(--cadence-text)] sm:text-3xl">
-              Explore tracks, artists &amp; YouTube music
+              Explore Tamil music, artists &amp; live YouTube tracks
             </h1>
             <p className="mt-1 text-sm text-[var(--cadence-text-muted)]">
-              Search local sample audio or live YouTube music videos across Tamil, Hindi, Telugu,
-              English &amp; international releases.
+              {catalogue?.source === 'demo'
+                ? 'Demo Mode: filter local self-created WAV audio or connect Supabase to search live Tamil & multilingual YouTube music.'
+                : 'Discover real Tamil songs, melodies, classic hits, and multilingual music powered by official YouTube Data API v3.'}
             </p>
           </div>
         </div>
@@ -246,16 +260,18 @@ export function DiscoverPage() {
             <Sparkles className="h-3.5 w-3.5 text-[var(--cadence-accent-primary)]" aria-hidden="true" />
             Suggestions:
           </span>
-          {SEARCH_SUGGESTIONS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => handleSuggestionClick(item)}
-              className="rounded-full border border-[var(--cadence-border)] bg-[var(--cadence-surface)] px-3 py-1 text-[11px] font-medium text-[var(--cadence-text-secondary)] transition hover:border-[var(--cadence-accent-soft-border)] hover:text-[var(--cadence-text)] cursor-pointer"
-            >
-              {item}
-            </button>
-          ))}
+          {(catalogue?.source === 'supabase' ? LIVE_SEARCH_SUGGESTIONS : DEMO_SEARCH_SUGGESTIONS).map(
+            (item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => handleSuggestionClick(item)}
+                className="rounded-full border border-[var(--cadence-border)] bg-[var(--cadence-surface)] px-3 py-1 text-[11px] font-medium text-[var(--cadence-text-secondary)] transition hover:border-[var(--cadence-accent-soft-border)] hover:text-[var(--cadence-text)] cursor-pointer"
+              >
+                {item}
+              </button>
+            )
+          )}
         </div>
 
         {/* Genre Chips */}
@@ -331,13 +347,23 @@ export function DiscoverPage() {
       )}
 
       {(effectiveState === 'empty' ||
-        (effectiveState === 'ready' && results.totalMatches === 0)) && (
+        (effectiveState === 'ready' &&
+          results.totalMatches === 0 &&
+          (isFiltered || catalogue?.source !== 'supabase'))) && (
         <EmptyState
           icon={Compass}
           title="No matching tracks, artists, or playlists"
           description="Try clearing your search keyword or resetting genre filters."
           actionLabel="Reset Filters"
           onAction={handleResetAll}
+        />
+      )}
+
+      {/* Real Tamil Music Discovery Section (YouTube Data API v3) */}
+      {effectiveState === 'ready' && (
+        <TamilMusicDiscoverySection
+          initialCategoryId={initialTamilCategory}
+          initialQuery={initialLangParam === 'ta' ? initialQuery : ''}
         />
       )}
 

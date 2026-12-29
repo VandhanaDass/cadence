@@ -4,21 +4,22 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Righteous", "Poppins", ui-sans-serif, system-ui, sans-serif;
 
-  --color-obsidian-950: #060812;
-  --color-obsidian-900: #0a0e1d;
-  --color-obsidian-850: #0e1428;
-  --color-obsidian-800: #131b35;
-  --color-obsidian-700: #1b2648;
+  --color-obsidian-950: #0f0f23;
+  --color-obsidian-900: #141432;
+  --color-obsidian-850: #18183c;
+  --color-obsidian-800: #1e1b4b;
+  --color-obsidian-700: #282460;
 
-  --color-ivory-50: #faf8f5;
-  --color-lavender-100: #f3effa;
-  --color-accent-violet: #7c3aed;
-  --color-accent-indigo: #4f46e5;
+  --color-ivory-50: #f8fafc;
+  --color-lavender-100: #cbd5e1;
+  --color-accent-amber: #f59e0b;
+  --color-accent-indigo: #4338ca;
+  --color-accent-violet: #4338ca;
   --color-accent-cyan: #38bdf8;
-  --color-accent-fuchsia: #c084fc;
+  --color-accent-fuchsia: #f59e0b;
 }
 
 @layer base {
@@ -38,9 +39,14 @@
       color var(--cadence-duration-normal) var(--cadence-ease-standard);
   }
 
-  h1, h2, h3, h4, .font-display {
+  h1, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
+  }
+
+  h2, h3, h4, h5, h6 {
+    font-family: var(--font-sans);
+    letter-spacing: -0.015em;
   }
 
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {

@@ -53,8 +53,9 @@ function writeStoredDemoRooms(rooms: StoredDemoRoom[]) {
 }
 
 function mapStoredDemoRoomToSummary(room: StoredDemoRoom): RoomSummary {
-  const starterTrack =
-    SAMPLE_TRACKS.find((t) => t.id === room.initialTrackId) ?? SAMPLE_TRACKS[0];
+  const starterTrack = room.initialTrackId
+    ? SAMPLE_TRACKS.find((t) => t.id === room.initialTrackId) ?? null
+    : null;
   return {
     id: room.id,
     name: room.name,
@@ -69,11 +70,11 @@ function mapStoredDemoRoomToSummary(room: StoredDemoRoom): RoomSummary {
     inviteCode: room.inviteCode,
     maxMembers: room.maxMembers,
     participantCount: 1,
-    currentTrackTitle: starterTrack?.title ?? 'Moonlit Cassette',
-    currentTrackArtist: starterTrack?.artist ?? 'Kaito & Solis',
+    currentTrackTitle: starterTrack?.title ?? 'No track currently playing',
+    currentTrackArtist: starterTrack?.artist ?? 'Demo Mode Sandbox',
     playbackStatus: 'paused',
-    gradientFrom: '#7c3aed',
-    gradientTo: '#38bdf8',
+    gradientFrom: '#ec4899',
+    gradientTo: '#a855f7',
     themeId: isLivingRoomThemeId(room.themeId) ? room.themeId : 'late-night',
     createdAt: room.createdAt,
     isSamplePreview: true,
@@ -251,10 +252,12 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
     for (const s of stateRes.data ?? []) {
       const rec = s as Record<string, unknown>;
       const trackRel = rec.tracks as { title?: string; artist_name?: string } | null;
+      const hasTrack = Boolean(trackRel?.title);
+      const rawStatus = (rec.playback_status as PlaybackStatus) ?? 'paused';
       stateMap.set(String(rec.room_id), {
-        status: (rec.playback_status as PlaybackStatus) ?? 'paused',
-        trackTitle: trackRel?.title ?? 'No track queued',
-        trackArtist: trackRel?.artist_name ?? 'Waiting for host',
+        status: hasTrack && rawStatus === 'playing' ? 'playing' : 'paused',
+        trackTitle: trackRel?.title ?? 'No track currently playing',
+        trackArtist: trackRel?.artist_name ?? 'Open room to queue YouTube or audio',
       });
     }
 
@@ -278,9 +281,9 @@ export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
         isActive: Boolean(row.is_active),
         inviteCode: String(row.invite_code),
         maxMembers: Number(row.max_members ?? 50),
-        participantCount: countMap.get(rid) ?? 1,
-        currentTrackTitle: rState?.trackTitle ?? 'Waiting for playback',
-        currentTrackArtist: rState?.trackArtist ?? 'Host Queue',
+        participantCount: countMap.has(rid) ? countMap.get(rid)! : null,
+        currentTrackTitle: rState?.trackTitle ?? 'No track currently playing',
+        currentTrackArtist: rState?.trackArtist ?? 'Open room to queue YouTube or audio',
         playbackStatus: rState?.status ?? 'paused',
         gradientFrom: from,
         gradientTo: to,

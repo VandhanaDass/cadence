@@ -1,12 +1,11 @@
-export interface ShowcaseRoom {
+export interface RoomTemplatePreview {
   id: string;
   name: string;
-  host: string;
-  trackTitle: string;
-  artist: string;
-  genre: string;
-  listeners: number;
-  inviteCode: string;
+  vibeTag: string;
+  description: string;
+  capabilities: string[];
+  createTo: string;
+  exploreTo: string;
   accentFrom: string;
   accentTo: string;
 }
@@ -17,42 +16,42 @@ export interface ShowcaseFeature {
   tag: string;
 }
 
-export const SHOWCASE_ROOMS: ShowcaseRoom[] = [
+export const ROOM_TEMPLATE_PREVIEWS: RoomTemplatePreview[] = [
   {
-    id: 'demo-midnight-lofi',
-    name: 'Midnight Analog Study',
-    host: 'Aarav',
-    trackTitle: 'Moonlit Cassette',
-    artist: 'Kaito & Solis',
-    genre: 'Lo-Fi Beats',
-    listeners: 18,
-    inviteCode: 'SYN-4821',
-    accentFrom: '#7c3aed',
-    accentTo: '#38bdf8',
+    id: 'tamil-lounge',
+    name: 'Tamil Hits & Melody Room',
+    vibeTag: 'Tamil Discovery',
+    description:
+      'Start a Tamil listening session and queue real Tamil songs directly from YouTube Data API v3.',
+    capabilities: ['YouTube Tamil Search', 'Shared Queue', 'Added-By Labels'],
+    createTo: '/rooms/create?vibe=tamil&name=Tamil%20Hits%20%26%20Melody%20Room',
+    exploreTo: '/discover?lang=ta',
+    accentFrom: '#ec4899',
+    accentTo: '#a855f7',
   },
   {
-    id: 'demo-synth-drive',
-    name: 'Neon Highway FM',
-    host: 'Maya',
-    trackTitle: 'Orbital Drift',
-    artist: 'Vesper Wave',
-    genre: 'Synthwave',
-    listeners: 34,
-    inviteCode: 'SYN-9043',
-    accentFrom: '#4f46e5',
-    accentTo: '#c084fc',
-  },
-  {
-    id: 'demo-deep-focus',
-    name: 'Deep Focus Architecture',
-    host: 'Liam',
-    trackTitle: 'Glass Horizon',
-    artist: 'Nora Halcyon',
-    genre: 'Ambient',
-    listeners: 12,
-    inviteCode: 'SYN-2176',
-    accentFrom: '#0284c7',
+    id: 'friends-sync',
+    name: 'Private Friends Sync Room',
+    vibeTag: 'Invite Code Access',
+    description:
+      'Generate a private invite code, see live room presence, chat in real time, and dedicate tracks.',
+    capabilities: ['Server Timestamp Sync', 'Realtime Presence', 'Live Chat & Reactions'],
+    createTo: '/rooms/create',
+    exploreTo: '/rooms',
+    accentFrom: '#f43f8e',
     accentTo: '#6366f1',
+  },
+  {
+    id: 'watch-together',
+    name: 'YouTube Watch Together',
+    vibeTag: 'Video Sync Mode',
+    description:
+      'Load supported YouTube music videos and watch in sync with host controls and participant chat.',
+    capabilities: ['Official IFrame API', 'Play / Pause / Seek Sync', 'Instant Resync'],
+    createTo: '/watch',
+    exploreTo: '/watch',
+    accentFrom: '#8b5cf6',
+    accentTo: '#0ea5e9',
   },
 ];
 
@@ -61,16 +60,16 @@ export const PLATFORM_PILLARS: ShowcaseFeature[] = [
     title: 'Drift-Corrected Audio Sync',
     description:
       'Host playback broadcasts versioned state with server timestamps so late arrivals and reconnects snap right back into the beat.',
-    tag: 'HTML5 Audio + Realtime',
+    tag: 'HTML5 Audio + YouTube Sync',
   },
   {
     title: 'Invite-Only & Public Rooms',
     description:
-      'Spin up a room in seconds, share a clean invite code, manage the shared queue, and keep playback controls locked to the host.',
+      'Spin up a room in seconds, share a clean invite code, manage the shared queue, and protect private rooms with RLS.',
     tag: 'Row-Level Security',
   },
   {
-    title: 'Instant Chat & Reactions',
+    title: 'Instant Chat & Dedications',
     description:
       'Drop live messages, join alerts, track dedications, and floating emoji reactions alongside every song.',
     tag: 'Broadcast & Presence',
@@ -81,10 +80,4 @@ export const PLATFORM_PILLARS: ShowcaseFeature[] = [
       'Switch over to a dedicated watch room powered by the official YouTube IFrame Player API with synced play, pause, and seek.',
     tag: 'Watch Together',
   },
-];
-
-export const SAMPLE_CHAT_PREVIEW = [
-  { id: '1', user: 'Maya', text: 'That synth drop hit right on cue for everyone!', time: '21:14' },
-  { id: '2', user: 'Dev', text: 'Joined from mobile — synced within a fraction of a second.', time: '21:15' },
-  { id: '3', user: 'Rhea', text: 'Added two chillwave tracks to the queue next.', time: '21:15' },
 ];

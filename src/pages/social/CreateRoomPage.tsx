@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, Globe, Image, Info, Lock, PlusCircle, Users } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button, LinkButton } from '@/components/common/Button';
 import { usePlayer } from '@/context/PlayerContext';
-import { LIVING_ROOM_THEME_LIST, type LivingRoomThemeId } from '@/lib/livingRoomThemes';
+import { isLivingRoomThemeId, LIVING_ROOM_THEME_LIST, type LivingRoomThemeId } from '@/lib/livingRoomThemes';
 import { ensureTrackUuidInSupabase, isUuidString } from '@/services/roomSyncService';
 import {
   createListeningRoom,
@@ -13,15 +13,30 @@ import {
 
 export function CreateRoomPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { catalog } = usePlayer();
 
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const initialVibe = searchParams.get('vibe');
+  const initialThemeParam = searchParams.get('theme');
+  const defaultTheme: LivingRoomThemeId =
+    initialThemeParam && isLivingRoomThemeId(initialThemeParam)
+      ? initialThemeParam
+      : initialVibe === 'tamil'
+        ? 'chill'
+        : 'late-night';
+
+  const [name, setName] = useState(searchParams.get('name') ?? '');
+  const [description, setDescription] = useState(
+    searchParams.get('description') ??
+      (initialVibe === 'tamil'
+        ? 'Collaborative Tamil listening room — search and queue real Tamil songs via YouTube.'
+        : '')
+  );
   const [artworkUrl, setArtworkUrl] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [maxMembers, setMaxMembers] = useState(25);
   const [initialTrackId, setInitialTrackId] = useState(catalog[0]?.id ?? '');
-  const [themeId, setThemeId] = useState<LivingRoomThemeId>('late-night');
+  const [themeId, setThemeId] = useState<LivingRoomThemeId>(defaultTheme);
 
   const [authState, setAuthState] = useState<'authenticated' | 'signed_out' | 'unconfigured'>('unconfigured');
   const [error, setError] = useState<string | null>(null);

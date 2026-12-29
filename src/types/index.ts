@@ -106,7 +106,7 @@ export interface RoomSummary {
   isActive: boolean;
   inviteCode: string;
   maxMembers: number;
-  participantCount: number;
+  participantCount: number | null;
   currentTrackTitle: string;
   currentTrackArtist: string;
   playbackStatus: PlaybackStatus;

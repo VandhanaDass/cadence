@@ -20,7 +20,7 @@ import {
   YT_PLAYER_STATE,
   type YTPlayerInstance,
 } from '@/lib/youtubeIframeApi';
-import { ensureAudioAnalyser } from '@/services/audioAnalyser';
+import { ensureAudioAnalyser, type AnalyserMode } from '@/services/audioAnalyser';
 import {
   clearRegisteredCatalogTracks,
   getRegisteredCatalogTracks,
@@ -75,6 +75,8 @@ interface PlayerContextValue {
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   clearError: () => void;
+  pausePlayback: () => void;
+  requestAudioAnalyser: (optIn?: boolean) => AnalyserMode;
   // Room synchronization primitives (reuses the single persistent HTMLAudioElement & YouTube IFrame player)
   syncApplyState: (
     track: PlayerTrack | null,
@@ -125,6 +127,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     targetPositionSec: number;
     shouldPlay: boolean;
   } | null>(null);
+  const visualizerOptInRef = useRef(false);
 
   const auth = useOptionalAuth();
   const shouldPreloadSample = allowDemoMode && !isSupabaseConfigured;
@@ -395,7 +398,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const playSessionKey = `${track.id}@${playbackEpochRef.current}`;
 
     try {
-      ensureAudioAnalyser(audio);
+      if (visualizerOptInRef.current) {
+        ensureAudioAnalyser(audio, { allowRealtime: true });
+      }
       await audio.play();
       setIsPlaying(true);
       setIsLoading(false);
@@ -1116,6 +1121,150 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const clearError = useCallback(() => setError(null), []);
 
+  const pausePlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio && !audio.paused) {
+      audio.pause();
+    }
+    stopYouTubeTimePoll();
+    try {
+      if (activeProviderRef.current === 'youtube') {
+        ytPlayerRef.current?.pauseVideo();
+      }
+    } catch {
+      // ignore if YouTube player is not ready
+    }
+    setIsPlaying(false);
+  }, [stopYouTubeTimePoll]);
+
+  const requestAudioAnalyser = useCallback((optIn = true): AnalyserMode => {
+    visualizerOptInRef.current = optIn;
+    if (!optIn) return 'restricted';
+    return ensureAudioAnalyser(audioRef.current, { allowRealtime: true });
+  }, []);
+
+  const mediaActionRefs = useRef({
+    play: () => {},
+    pause: () => {},
+    previousTrack: () => {},
+    nextTrack: () => {},
+    seek: (_seconds: number) => {},
+  });
+  mediaActionRefs.current = {
+    play: () => {
+      const active = queueRef.current[currentIndexRef.current] ?? queueRef.current[0];
+      if (active && !isYouTubeTrack(active)) {
+        void startAudioElement(active);
+      }
+    },
+    pause: pausePlayback,
+    previousTrack,
+    nextTrack,
+    seek,
+  };
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession) return;
+
+    const clearHandlers = () => {
+      const actions: MediaSessionAction[] = [
+        'play',
+        'pause',
+        'previoustrack',
+        'nexttrack',
+        'seekto',
+      ];
+      for (const action of actions) {
+        try {
+          mediaSession.setActionHandler(action, null);
+        } catch {
+          // ignore unsupported action
+        }
+      }
+    };
+
+    if (!currentTrack || isYouTubeTrack(currentTrack)) {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = 'none';
+      clearHandlers();
+      return;
+    }
+
+    if (typeof window !== 'undefined' && typeof window.MediaMetadata === 'function') {
+      mediaSession.metadata = new window.MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'Cadence',
+        artwork: currentTrack.artworkUrl
+          ? [{ src: currentTrack.artworkUrl, sizes: '512x512', type: 'image/png' }]
+          : [],
+      });
+    }
+
+    const setSafeHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null
+    ) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // unsupported Media Session action
+      }
+    };
+
+    setSafeHandler('play', () => mediaActionRefs.current.play());
+    setSafeHandler('pause', () => mediaActionRefs.current.pause());
+    setSafeHandler('previoustrack', () => mediaActionRefs.current.previousTrack());
+    setSafeHandler('nexttrack', () => mediaActionRefs.current.nextTrack());
+    setSafeHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+        mediaActionRefs.current.seek(details.seekTime);
+      }
+    });
+
+    return () => {
+      clearHandlers();
+      mediaSession.metadata = null;
+      mediaSession.playbackState = 'none';
+    };
+  }, [currentTrack]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession) return;
+
+    if (!currentTrack || isYouTubeTrack(currentTrack)) {
+      mediaSession.playbackState = 'none';
+      return;
+    }
+
+    mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+    if (
+      typeof mediaSession.setPositionState === 'function' &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      Number.isFinite(currentTime)
+    ) {
+      try {
+        mediaSession.setPositionState({
+          duration,
+          playbackRate: 1,
+          position: Math.min(Math.max(0, currentTime), duration),
+        });
+      } catch {
+        // ignore out-of-range transient position state
+      }
+    }
+  }, [currentTrack, isPlaying, currentTime, duration]);
+
   const setRoomEndedHandler = useCallback((handler: (() => void) | null) => {
     roomEndedHandlerRef.current = handler;
   }, []);
@@ -1385,7 +1534,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       if (shouldPlay) {
         try {
-          ensureAudioAnalyser(audio);
           await audio.play();
           setIsPlaying(true);
           setIsLoading(false);
@@ -1445,6 +1593,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     reorderQueue,
     clearQueue,
     clearError,
+    pausePlayback,
+    requestAudioAnalyser,
     syncApplyState,
     syncSeekOnly,
     getAudioPosition,
@@ -1529,6 +1679,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       </aside>
     </PlayerContext.Provider>
   );
+}
+
+export function useOptionalPlayer(): PlayerContextValue | null {
+  return useContext(PlayerContext);
 }
 
 export function usePlayer(): PlayerContextValue {

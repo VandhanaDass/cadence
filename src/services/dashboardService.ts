@@ -217,7 +217,7 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
     // Keep signed_out fallback cleanly
   }
 
-  // Only populate Active Listening Rooms from real Supabase rows — never fabricate live listener counts.
+  // Only populate Active Listening Rooms from real Supabase rows & real room_state — never fabricate status or listener counts.
   let activeRooms = fallback.activeRooms;
   try {
     const { data: roomRows, error: roomErr } = await supabase
@@ -230,22 +230,59 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
       .limit(4);
 
     if (!roomErr && roomRows && roomRows.length > 0) {
+      const roomIds = roomRows.map((r) => String(r.id));
+      const { data: userData } = await supabase.auth.getUser();
+      const authedId = userData?.user?.id ?? null;
+
+      const [stateRes, membersRes] = await Promise.all([
+        supabase
+          .from('room_state')
+          .select('room_id, playback_status, current_track_id, tracks(title, artist_name)')
+          .in('room_id', roomIds),
+        authedId
+          ? supabase.from('room_members').select('room_id').in('room_id', roomIds)
+          : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+      ]);
+
+      const stateMap = new Map<
+        string,
+        { isPlaying: boolean; trackTitle: string; trackArtist: string }
+      >();
+      for (const s of stateRes.data ?? []) {
+        const rec = s as Record<string, unknown>;
+        const trackRel = rec.tracks as { title?: string; artist_name?: string } | null;
+        const hasTrack = Boolean(trackRel?.title);
+        stateMap.set(String(rec.room_id), {
+          isPlaying: hasTrack && rec.playback_status === 'playing',
+          trackTitle: trackRel?.title ?? 'No track currently playing',
+          trackArtist: trackRel?.artist_name ?? 'Open room to add music',
+        });
+      }
+
+      const countMap = new Map<string, number>();
+      for (const m of membersRes.data ?? []) {
+        const rid = String((m as Record<string, unknown>).room_id);
+        countMap.set(rid, (countMap.get(rid) ?? 0) + 1);
+      }
+
       activeRooms = {
         items: roomRows.map((row, idx) => {
           const rec = row as Record<string, unknown>;
+          const rid = String(rec.id);
           const [from, to] = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
+          const rState = stateMap.get(rid);
           return {
-            id: String(rec.id),
+            id: rid,
             name: String(rec.name ?? 'Listening Room'),
             description: String(rec.description ?? 'Public listening session'),
             hostName: 'Host',
             hostInitials: 'HS',
-            currentTrack: 'Ready to sync',
-            currentArtist: 'Room Queue',
-            genre: 'Live',
-            participantCount: 1,
+            currentTrack: rState?.trackTitle ?? 'No track currently playing',
+            currentArtist: rState?.trackArtist ?? 'Open room to add music',
+            genre: 'Public Room',
+            participantCount: countMap.has(rid) ? countMap.get(rid)! : null,
             capacity: Number(rec.max_members ?? 50),
-            status: 'live',
+            status: rState?.isPlaying ? 'live' : 'paused',
             isPublic: Boolean(rec.is_public),
             inviteCode: String(rec.invite_code ?? 'ROOM'),
             gradientFrom: from,

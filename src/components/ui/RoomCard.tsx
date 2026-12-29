@@ -44,7 +44,12 @@ interface RoomCardProps {
 
 export function RoomCard({ room: rawRoom, onJoin, joining = false }: RoomCardProps) {
   const room = normalizeRoom(rawRoom);
-  const isLive = room.playbackStatus === 'playing';
+  const isIdleTrack =
+    !room.currentTrackTitle ||
+    room.currentTrackTitle === 'No track currently playing' ||
+    room.currentTrackTitle === 'Waiting for playback' ||
+    room.currentTrackTitle === 'Ready for YouTube Tamil Search';
+  const isLive = room.playbackStatus === 'playing' && !isIdleTrack;
   const hostInitials = room.hostName
     .split(' ')
     .map((p) => p[0])
@@ -64,10 +69,13 @@ export function RoomCard({ room: rawRoom, onJoin, joining = false }: RoomCardPro
                   className={`relative h-1.5 w-1.5 rounded-full ${isLive ? 'bg-emerald-400' : 'bg-amber-400'}`}
                 />
               </span>
-              {isLive ? 'Live' : 'Paused'}
+              {isLive ? 'Live' : 'Standby'}
             </Badge>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {room.isSamplePreview && (
+                <Badge variant="amber">Demo Sandbox</Badge>
+              )}
               <span className="inline-flex items-center gap-1 rounded-full border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] px-2.5 py-0.5 text-[11px] text-[var(--cadence-text-secondary)]">
                 {room.isPublic ? (
                   <>
@@ -134,7 +142,9 @@ export function RoomCard({ room: rawRoom, onJoin, joining = false }: RoomCardPro
         <div className="flex items-center gap-2 text-xs text-[var(--cadence-text-secondary)]">
           <Users className="h-3.5 w-3.5 text-[var(--cadence-accent-primary)]" />
           <span>
-            {room.participantCount}/{room.maxMembers} participants
+            {room.participantCount !== null
+              ? `${room.participantCount}/${room.maxMembers} participants`
+              : `Up to ${room.maxMembers} members`}
           </span>
         </div>
 

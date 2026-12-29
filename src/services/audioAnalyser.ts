@@ -1,5 +1,10 @@
 export type AnalyserMode = 'idle' | 'realtime' | 'restricted' | 'unsupported';
 
+export interface EnsureAudioAnalyserOptions {
+  /** Must be true for an active desktop visualizer to opt into Web Audio graph routing. */
+  allowRealtime?: boolean;
+}
+
 interface SharedAnalyserState {
   ctx: AudioContext | null;
   analyser: AnalyserNode | null;
@@ -19,12 +24,47 @@ const shared: SharedAnalyserState = {
 };
 
 /**
- * Lazily connects a single Web Audio API AudioContext + AnalyserNode to the
- * application's root HTMLAudioElement. Never attaches more than one MediaElementSource.
+ * Conservative detection for mobile browsers where routing HTML5 audio through
+ * Web Audio's MediaElementAudioSourceNode can be silenced when the tab or screen
+ * enters the background and the OS suspends AudioContext.
  */
-export function ensureAudioAnalyser(audio: HTMLAudioElement | null): AnalyserMode {
+export function isMobileAudioEnvironment(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return true;
+  }
+
+  if (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches &&
+    (navigator.maxTouchPoints ?? 0) > 0
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Lazily connects a single Web Audio API AudioContext + AnalyserNode to the
+ * application's root HTMLAudioElement ONLY when explicitly enabled on a desktop browser.
+ * On mobile browsers (or when allowRealtime is false), keeps native HTML5 audio routing untouched.
+ */
+export function ensureAudioAnalyser(
+  audio: HTMLAudioElement | null,
+  options: EnsureAudioAnalyserOptions = {}
+): AnalyserMode {
   if (!audio || typeof window === 'undefined') {
     return 'unsupported';
+  }
+
+  if (!options.allowRealtime || isMobileAudioEnvironment()) {
+    shared.mode = 'restricted';
+    return shared.mode;
   }
 
   const AudioCtx =
@@ -105,4 +145,13 @@ export function getAnalyserMode(): AnalyserMode {
 
 export function getFrequencyBinCount(): number {
   return shared.analyser?.frequencyBinCount ?? 32;
+}
+
+export function resetAudioAnalyserForTests(): void {
+  shared.ctx = null;
+  shared.analyser = null;
+  shared.sourceNode = null;
+  shared.attachedElement = null;
+  shared.bins = null;
+  shared.mode = 'idle';
 }

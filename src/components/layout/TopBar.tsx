@@ -25,24 +25,27 @@ import { Avatar } from '../ui/Avatar';
 import { NotificationBell } from '../ui/NotificationBell';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
-const DRAWER_LINKS = [
-  { label: 'Home Dashboard', to: '/home', icon: Home },
-  { label: 'Discover Music', to: '/discover', icon: Compass },
-  { label: 'Search', to: '/search', icon: Search },
-  { label: 'Music Player', to: '/player', icon: Disc3 },
-  { label: 'Library', to: '/library', icon: Library },
-  { label: 'Playlists', to: '/playlists', icon: ListMusic },
-  { label: 'Favourites', to: '/favorites', icon: Heart },
-  { label: 'Listening Rooms', to: '/rooms', icon: Users },
-  { label: 'Live Room', to: '/rooms/demo-midnight-lofi', icon: Radio },
-  { label: 'Watch Party', to: '/watch/demo-party', icon: Tv },
-  { label: 'Profile', to: '/profile', icon: User },
-  { label: 'Settings', to: '/settings', icon: Settings },
-];
+function getDrawerLinks(isDemoMode: boolean) {
+  return [
+    { label: 'Home Dashboard', to: '/home', icon: Home },
+    { label: 'Discover Music', to: '/discover', icon: Compass },
+    { label: 'Search', to: '/search', icon: Search },
+    { label: 'Music Player', to: '/player', icon: Disc3 },
+    { label: 'Library', to: '/library', icon: Library },
+    { label: 'Playlists', to: '/playlists', icon: ListMusic },
+    { label: 'Favourites', to: '/favorites', icon: Heart },
+    { label: 'Listening Rooms', to: '/rooms', icon: Users },
+    ...(isDemoMode ? [{ label: 'Live Room', to: '/rooms/demo-midnight-lofi', icon: Radio }] : []),
+    { label: 'Watch Party', to: isDemoMode ? '/watch/demo-party' : '/watch', icon: Tv },
+    { label: 'Profile', to: '/profile', icon: User },
+    { label: 'Settings', to: '/settings', icon: Settings },
+  ];
+}
 
 export function TopBar() {
   const navigate = useNavigate();
   const { authStatus, isDemoMode, profile, signOut } = useAuth();
+  const drawerLinks = getDrawerLinks(isDemoMode);
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -195,7 +198,7 @@ export function TopBar() {
               </button>
             </div>
             <div className="mt-4 flex-1 space-y-1 overflow-y-auto">
-              {DRAWER_LINKS.map((item) => {
+              {drawerLinks.map((item) => {
                 const Icon = item.icon;
                 return (
                   <NavLink

@@ -120,27 +120,27 @@ export function NotificationBell() {
         onClick={() => setOpen((prev) => !prev)}
         aria-label="Notifications"
         aria-expanded={open}
-        className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10 cursor-pointer"
+        className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text-secondary)] transition hover:bg-[var(--cadence-surface-hover)] hover:text-[var(--cadence-text)] cursor-pointer"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-fuchsia-500 px-1 text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--cadence-accent-primary)] px-1 text-[10px] font-bold text-white">
             {unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[90vw] rounded-2xl border border-white/15 bg-[#0b1022] p-3 shadow-2xl">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-            <span className="font-display text-xs font-bold text-white">
+        <div className="absolute right-0 top-full z-[var(--cadence-z-popover)] mt-2 w-80 max-w-[90vw] rounded-2xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] p-3 text-[var(--cadence-text)] shadow-[var(--cadence-shadow-elevated)]">
+          <div className="flex items-center justify-between border-b border-[var(--cadence-divider)] pb-2.5">
+            <span className="font-display text-xs font-bold text-[var(--cadence-text)]">
               Notifications ({unreadCount} unread)
             </span>
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={() => void handleMarkAllRead()}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--cadence-accent-primary)] hover:underline cursor-pointer"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
                 Mark all read
@@ -150,7 +150,7 @@ export function NotificationBell() {
 
           <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">
             {items.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-400">
+              <p className="py-6 text-center text-xs text-[var(--cadence-text-muted)]">
                 No notifications yet. Dedications and room invites appear here.
               </p>
             ) : (
@@ -160,12 +160,16 @@ export function NotificationBell() {
                   onClick={() => void handleMarkOne(n.id)}
                   className={`rounded-xl border p-2.5 text-xs transition cursor-pointer ${
                     n.isRead
-                      ? 'border-white/[0.06] bg-white/[0.02] text-slate-400'
-                      : 'border-violet-400/35 bg-violet-600/15 text-slate-100'
+                      ? 'border-[var(--cadence-border)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text-secondary)]'
+                      : 'border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)]'
                   }`}
                 >
-                  <p className="font-semibold text-white">{n.title}</p>
-                  {n.body && <p className="mt-0.5 text-[11px] opacity-85">{n.body}</p>}
+                  <p className="font-semibold text-[var(--cadence-text)]">{n.title}</p>
+                  {n.body && (
+                    <p className="mt-0.5 text-[11px] text-[var(--cadence-text-secondary)]">
+                      {n.body}
+                    </p>
+                  )}
                   {n.roomId && (
                     <Link
                       to={`/rooms/${n.roomId}`}
@@ -173,7 +177,7 @@ export function NotificationBell() {
                         e.stopPropagation();
                         setOpen(false);
                       }}
-                      className="mt-1.5 inline-block text-[11px] font-semibold text-sky-300 hover:text-white"
+                      className="mt-1.5 inline-block text-[11px] font-semibold text-[var(--cadence-accent-primary)] hover:underline"
                     >
                       Open Room &rarr;
                     </Link>

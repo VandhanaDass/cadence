@@ -33,7 +33,7 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useRoomPresence } from '@/hooks/useRoomPresence';
 import { useRoomSocial } from '@/hooks/useRoomSocial';
 import { useWatchPartySync } from '@/hooks/useWatchPartySync';
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isProductionMissingSupabase, isSupabaseConfigured } from '@/lib/env';
 import { parseYouTubeUrl } from '@/lib/youtube';
 import { formatTime } from '@/services/tracksService';
 import {
@@ -98,7 +98,7 @@ function WatchPartyHub() {
   const [publicParties, setPublicParties] = useState<WatchParty[]>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
-  const showDemoPartyLink = allowDemoMode && !isSupabaseConfigured;
+  const showDemoPartyLink = allowDemoMode && !isSupabaseConfigured && !isProductionMissingSupabase;
 
   const [title, setTitle] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
@@ -198,7 +198,7 @@ function WatchPartyHub() {
         {showDemoPartyLink && (
           <Link
             to="/watch/demo-party"
-            className="inline-flex items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] px-4 py-2 text-xs font-semibold text-[var(--cadence-accent-primary)] hover:bg-[var(--cadence-surface-hover)]"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             Open Demo Watch Party
@@ -212,28 +212,28 @@ function WatchPartyHub() {
           onSubmit={handleStartWatchParty}
           className="glass-panel rounded-3xl p-6 space-y-4 lg:col-span-7"
         >
-          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-white">
-            <PlusCircle className="h-4 w-4 text-violet-300" />
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[var(--cadence-text)]">
+            <PlusCircle className="h-4 w-4 text-[var(--cadence-accent-primary)]" />
             Start Watch Party
           </h2>
 
           {createError && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-500/35 bg-rose-950/25 px-3.5 py-2.5 text-xs text-rose-100"
+              className="rounded-xl border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] px-3.5 py-2.5 text-xs text-[var(--cadence-error)]"
             >
               {createError}
             </div>
           )}
 
           {shortsNote && (
-            <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-100">
+            <div className="rounded-xl border border-[var(--cadence-warning-border)] bg-[var(--cadence-warning-bg)] px-3.5 py-2.5 text-xs text-[var(--cadence-text)]">
               {shortsNote}
             </div>
           )}
 
           <div>
-            <label htmlFor="wp-title" className="block text-xs font-semibold text-slate-300">
+            <label htmlFor="wp-title" className="block text-xs font-semibold text-[var(--cadence-text-secondary)]">
               Watch Party Title
             </label>
             <input
@@ -242,23 +242,23 @@ function WatchPartyHub() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Friday Synth Live Session"
-              className="mt-1.5 h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+              className="mt-1.5 h-11 w-full rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] px-3.5 text-sm text-[var(--cadence-text)] placeholder:text-[var(--cadence-text-muted)] focus:border-[var(--cadence-accent-primary)] focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="wp-url" className="block text-xs font-semibold text-slate-300">
+            <label htmlFor="wp-url" className="block text-xs font-semibold text-[var(--cadence-text-secondary)]">
               Supported YouTube Video URL
             </label>
             <div className="relative mt-1.5">
-              <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--cadence-text-muted)]" />
               <input
                 id="wp-url"
                 type="text"
                 value={videoUrl}
                 onChange={(e) => setVideoUrl(e.target.value)}
                 placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
-                className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] pl-10 pr-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                className="h-11 w-full rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] pl-10 pr-3.5 text-sm text-[var(--cadence-text)] placeholder:text-[var(--cadence-text-muted)] focus:border-[var(--cadence-accent-primary)] focus:outline-none"
               />
             </div>
           </div>
@@ -269,11 +269,11 @@ function WatchPartyHub() {
               onClick={() => setIsPublic(true)}
               className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
                 isPublic
-                  ? 'border-violet-400/50 bg-violet-600/20 text-white'
-                  : 'border-white/10 bg-white/[0.03] text-slate-400'
+                  ? 'border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)]'
+                  : 'border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-elevated)]'
               }`}
             >
-              <Globe className="h-3.5 w-3.5 text-sky-400" />
+              <Globe className="h-3.5 w-3.5 text-[var(--cadence-accent-cyan)]" />
               Public
             </button>
             <button
@@ -281,11 +281,11 @@ function WatchPartyHub() {
               onClick={() => setIsPublic(false)}
               className={`flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
                 !isPublic
-                  ? 'border-violet-400/50 bg-violet-600/20 text-white'
-                  : 'border-white/10 bg-white/[0.03] text-slate-400'
+                  ? 'border-[var(--cadence-accent-soft-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)]'
+                  : 'border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-elevated)]'
               }`}
             >
-              <Lock className="h-3.5 w-3.5 text-violet-300" />
+              <Lock className="h-3.5 w-3.5 text-[var(--cadence-accent-primary)]" />
               Private
             </button>
           </div>
@@ -301,12 +301,12 @@ function WatchPartyHub() {
           className="glass-panel flex flex-col justify-between rounded-3xl p-6 space-y-4 lg:col-span-5"
         >
           <div className="space-y-4">
-            <h2 className="flex items-center gap-2 font-display text-lg font-bold text-white">
-              <KeyRound className="h-4 w-4 text-sky-300" />
+            <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[var(--cadence-text)]">
+              <KeyRound className="h-4 w-4 text-[var(--cadence-accent-primary)]" />
               Join Watch Party
             </h2>
             <div>
-              <label htmlFor="wp-code" className="block text-xs font-semibold text-slate-300">
+              <label htmlFor="wp-code" className="block text-xs font-semibold text-[var(--cadence-text-secondary)]">
                 Invitation Code
               </label>
               <input
@@ -315,14 +315,14 @@ function WatchPartyHub() {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value)}
                 placeholder="e.g. WCH-7730"
-                className="mt-1.5 h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 font-mono text-sm uppercase text-white placeholder:normal-case placeholder:font-sans placeholder:text-slate-500 focus:outline-none"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] px-3.5 font-mono text-sm uppercase text-[var(--cadence-text)] placeholder:normal-case placeholder:font-sans placeholder:text-[var(--cadence-text-muted)] focus:border-[var(--cadence-accent-primary)] focus:outline-none"
               />
             </div>
 
             {joinError && (
               <div
                 role="alert"
-                className="rounded-xl border border-rose-500/35 bg-rose-950/25 px-3 py-2 text-xs text-rose-100"
+                className="rounded-xl border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] px-3 py-2 text-xs text-[var(--cadence-error)]"
               >
                 {joinError}
               </div>
@@ -361,7 +361,7 @@ function WatchPartyHub() {
                 <img
                   src={`https://i.ytimg.com/vi/${p.youtubeVideoId}/hqdefault.jpg`}
                   alt={p.title}
-                  className="aspect-video w-full rounded-2xl object-cover border border-white/10"
+                  className="aspect-video w-full rounded-2xl object-cover border border-[var(--cadence-border)]"
                 />
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">{p.title}</h3>
@@ -379,7 +379,7 @@ function WatchPartyHub() {
 function WatchPartyRoom({ partyId }: { partyId: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { catalog } = usePlayer();
+  const { catalog, pausePlayback } = usePlayer();
 
   const [detail, setDetail] = useState<WatchPartyDetailData | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -428,7 +428,7 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
           onRetry={() => void loadParty()}
         />
         <div className="flex justify-center">
-          <Link to="/watch" className="text-xs font-semibold text-sky-300 hover:text-white">
+          <Link to="/watch" className="text-xs font-semibold text-[var(--cadence-accent-primary)] hover:underline">
             &larr; Back to Watch Parties
           </Link>
         </div>
@@ -449,6 +449,7 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
       canControl={canControl}
       isDemoMember={isDemoMember}
       catalog={catalog}
+      pausePlayback={pausePlayback}
       onRefreshParty={() => loadParty(true)}
       onExit={() => navigate('/watch')}
     />
@@ -460,6 +461,7 @@ function WatchPartyRoomInner({
   canControl,
   isDemoMember,
   catalog,
+  pausePlayback,
   onRefreshParty,
   onExit,
 }: {
@@ -467,17 +469,26 @@ function WatchPartyRoomInner({
   canControl: boolean;
   isDemoMember: boolean;
   catalog: ReturnType<typeof usePlayer>['catalog'];
+  pausePlayback: () => void;
   onRefreshParty: () => Promise<void>;
   onExit: () => void;
 }) {
   const [searchParams] = useSearchParams();
   const playerRef = useRef<YouTubePlayerHandle | null>(null);
+  const pausedOnPartyEntryRef = useRef<string | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [shortsWarning, setShortsWarning] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const seekTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pausedOnPartyEntryRef.current !== detail.party.id) {
+      pausedOnPartyEntryRef.current = detail.party.id;
+      pausePlayback();
+    }
+  }, [detail.party.id, pausePlayback]);
 
   useEffect(() => {
     return () => {
@@ -614,14 +625,14 @@ function WatchPartyRoomInner({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-lg font-bold text-white sm:text-2xl">
+              <h1 className="font-display text-lg font-bold text-[var(--cadence-text)] sm:text-2xl">
                 {partyState.title}
               </h1>
               <WatchSyncBadge status={syncStatus} />
             </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Host: <span className="text-slate-200">{detail.party.hostName ?? 'Host'}</span> &middot;
-              Invite <span className="font-mono text-sky-300">{partyState.inviteCode}</span> &middot;
+            <p className="mt-0.5 text-xs text-[var(--cadence-text-muted)]">
+              Host: <span className="font-medium text-[var(--cadence-text)]">{detail.party.hostName ?? 'Host'}</span> &middot;
+              Invite <span className="font-mono text-[var(--cadence-accent-primary)]">{partyState.inviteCode}</span> &middot;
               State v{partyState.version}
             </p>
           </div>
@@ -639,7 +650,7 @@ function WatchPartyRoomInner({
           </Button>
 
           <Button type="button" variant="secondary" size="sm" onClick={() => void handleCopyInvite()}>
-            {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
             {copiedInvite ? 'Copied' : 'Invite Link'}
           </Button>
 
@@ -649,7 +660,7 @@ function WatchPartyRoomInner({
               variant="ghost"
               size="sm"
               onClick={() => void handleEndWatchParty()}
-              className="text-rose-300 hover:bg-rose-500/15"
+              className="text-[var(--cadence-error)] hover:bg-[var(--cadence-error-bg)]"
             >
               <Power className="h-3.5 w-3.5" />
               End Party
@@ -673,7 +684,7 @@ function WatchPartyRoomInner({
       {activeError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-950/25 px-4 py-3 text-xs text-rose-100"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--cadence-error-border)] bg-[var(--cadence-error-bg)] px-4 py-3 text-xs text-[var(--cadence-error)]"
         >
           <span>{activeError}</span>
           <button
@@ -682,7 +693,7 @@ function WatchPartyRoomInner({
               setUrlError(null);
               setSyncError(null);
             }}
-            className="text-rose-200 hover:text-white cursor-pointer"
+            className="font-semibold text-[var(--cadence-error)] underline hover:opacity-80 cursor-pointer"
           >
             Dismiss
           </button>
@@ -690,7 +701,7 @@ function WatchPartyRoomInner({
       )}
 
       {shortsWarning && (
-        <div className="rounded-2xl border border-amber-500/35 bg-amber-950/25 px-4 py-3 text-xs text-amber-100">
+        <div className="rounded-2xl border border-[var(--cadence-warning-border)] bg-[var(--cadence-warning-bg)] px-4 py-3 text-xs text-[var(--cadence-text)]">
           {shortsWarning}
         </div>
       )}
@@ -707,7 +718,7 @@ function WatchPartyRoomInner({
                   : 'bg-violet-500/15 opacity-45'
               }`}
             />
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cadence-text-muted)]">
               <span>Watch Party Video Stage</span>
               <span>UI-driven ambient glow (YouTube audio is isolated by IFrame security)</span>
             </div>
@@ -725,8 +736,8 @@ function WatchPartyRoomInner({
               />
             </div>
 
-            {/* Video Metadata & Thumbnail Preview */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#080c19]/85 p-3">
+            {/* Video Metadata & Thumbnail Preview (intentional dark stage card) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#080c19]/95 p-3">
               <div className="flex min-w-0 items-center gap-3">
                 <img
                   src={`https://i.ytimg.com/vi/${partyState.youtubeVideoId}/hqdefault.jpg`}
@@ -749,8 +760,8 @@ function WatchPartyRoomInner({
               </span>
             </div>
 
-            {/* Playback & Seek Bar */}
-            <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#080c19]/85 px-4 py-3">
+            {/* Playback & Seek Bar (intentional dark stage card) */}
+            <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#080c19]/95 px-4 py-3">
               <input
                 type="range"
                 min={0}
@@ -835,7 +846,7 @@ function WatchPartyRoomInner({
             {/* Change Supported YouTube Video URL (Host/Mod only) */}
             <form onSubmit={handleVideoUrlSubmit} className="flex flex-col gap-2.5 sm:flex-row">
               <div className="relative flex-1">
-                <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--cadence-text-muted)]" />
                 <input
                   type="text"
                   disabled={!canControl}
@@ -847,7 +858,7 @@ function WatchPartyRoomInner({
                       : 'Only host or moderator can change the video'
                   }
                   aria-label="YouTube video URL"
-                  className="h-10 w-full rounded-xl border border-white/10 bg-white/[0.04] pl-10 pr-3.5 text-xs text-white placeholder:text-slate-500 disabled:opacity-50 focus:border-sky-400/50 focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] pl-10 pr-3.5 text-xs text-[var(--cadence-text)] placeholder:text-[var(--cadence-text-muted)] disabled:opacity-50 focus:border-[var(--cadence-accent-primary)] focus:outline-none"
                 />
               </div>
               <Button type="submit" variant="primary" size="md" disabled={!canControl}>
@@ -858,7 +869,7 @@ function WatchPartyRoomInner({
 
           {/* Participants */}
           <section className="glass-panel rounded-3xl p-5">
-            <h3 className="font-display text-sm font-bold text-white">
+            <h3 className="font-display text-sm font-bold text-[var(--cadence-text)]">
               Participants ({displayedMembers.length})
             </h3>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3">
@@ -872,15 +883,15 @@ function WatchPartyRoomInner({
                 return (
                   <div
                     key={person.id}
-                    className="flex items-center gap-2.5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2.5"
+                    className="flex items-center gap-2.5 rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-elevated)] p-2.5"
                   >
                     <Avatar initials={initials || 'VW'} size="sm" online={person.isOnline} />
                     <div className="min-w-0">
-                      <p className="flex items-center gap-1 truncate text-xs font-semibold text-white">
+                      <p className="flex items-center gap-1 truncate text-xs font-semibold text-[var(--cadence-text)]">
                         <span className="truncate">{person.displayName}</span>
-                        {person.role === 'host' && <Crown className="h-3 w-3 shrink-0 text-amber-400" />}
+                        {person.role === 'host' && <Crown className="h-3 w-3 shrink-0 text-amber-500" />}
                       </p>
-                      <p className="truncate text-[11px] text-slate-400">
+                      <p className="truncate text-[11px] text-[var(--cadence-text-muted)]">
                         {person.role} &middot; {person.isOnline ? 'Online' : 'Offline'}
                       </p>
                     </div>

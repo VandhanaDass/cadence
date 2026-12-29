@@ -117,7 +117,7 @@ export function SearchPage() {
         <EmptyState
           icon={SearchIcon}
           title={`No local library or room matches for "${query}"`}
-          description="Check YouTube search results above or try Lo-Fi, Synthwave, or SYN-4821."
+          description="Check live YouTube search results above or search Tamil songs, artists, playlists, or a Room invite code."
           actionLabel="Clear Search"
           onAction={() => {
             setQuery('');

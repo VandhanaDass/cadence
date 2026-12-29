@@ -166,6 +166,23 @@ export function useWatchPartySync({
 
       bc?.addEventListener('message', handleMessage);
 
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key !== `${DEMO_WATCH_STATE_PREFIX}${initialParty.id}` || !event.newValue) {
+          return;
+        }
+        try {
+          const parsed = JSON.parse(event.newValue) as DemoWatchSnapshot;
+          if (parsed.party) {
+            setSyncStatus('demo_sync');
+            setSyncError(null);
+            applyVideoSnapshot(parsed.party);
+          }
+        } catch {
+          // ignore malformed storage payload
+        }
+      };
+      window.addEventListener('storage', handleStorage);
+
       const heartbeatTimer = window.setInterval(() => {
         const key = `${DEMO_WATCH_STATE_PREFIX}${initialParty.id}`;
         if (canControlRef.current) {
@@ -179,6 +196,9 @@ export function useWatchPartySync({
           const raw = window.localStorage.getItem(key);
           if (raw) {
             const parsed = JSON.parse(raw) as DemoWatchSnapshot;
+            if (parsed.party && parsed.party.version > lastVersionRef.current) {
+              applyVideoSnapshot(parsed.party);
+            }
             if (parsed.hostHeartbeatMs && Date.now() - parsed.hostHeartbeatMs > 6000) {
               setSyncStatus('host_disconnected');
             }
@@ -196,6 +216,7 @@ export function useWatchPartySync({
       return () => {
         window.clearInterval(heartbeatTimer);
         window.removeEventListener('beforeunload', handleBeforeUnload);
+        window.removeEventListener('storage', handleStorage);
         bc?.removeEventListener('message', handleMessage);
         bc?.close();
         demoChannelRef.current = null;
