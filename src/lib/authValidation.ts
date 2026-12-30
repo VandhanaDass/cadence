@@ -1,4 +1,5 @@
-export const USERNAME_REGEX = /^[a-z0-9._-]{3,32}$/;
+export const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
+const USERNAME_MAX_LENGTH = 24;
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const MUSIC_INTEREST_GENRES = [
@@ -29,7 +30,8 @@ export function normalizeUsername(input: string): string {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, '_')
-    .replace(/[^a-z0-9._-]/g, '');
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, USERNAME_MAX_LENGTH);
 }
 
 export function validateFullName(name: string): string | null {
@@ -44,7 +46,7 @@ export function validateUsername(username: string): string | null {
   const clean = username.trim().toLowerCase();
   if (!clean) return 'Username is required.';
   if (!USERNAME_REGEX.test(clean)) {
-    return 'Username must be 3–32 characters using lowercase letters, numbers, dots, underscores, or hyphens.';
+    return 'Username must be 3-24 lowercase letters, numbers, or underscores.';
   }
   return null;
 }
@@ -92,6 +94,9 @@ export function validateConfirmPassword(password: string, confirm: string): stri
 export function validateAvatarFile(file: File): string | null {
   if (!ALLOWED_AVATAR_MIME_TYPES.includes(file.type as (typeof ALLOWED_AVATAR_MIME_TYPES)[number])) {
     return 'Please select a PNG, JPG, WebP, or GIF image.';
+  }
+  if (file.size <= 0) {
+    return 'Image file is empty.';
   }
   if (file.size > MAX_AVATAR_BYTES) {
     return 'Avatar image must be 2 MB or smaller.';

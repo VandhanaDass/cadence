@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { usePlayer } from '@/context/PlayerContext';
+import { isBackendConfigured } from '@/lib/env';
+import { getSocketClient } from '@/lib/socketClient';
 import { getSupabaseClient } from '@/lib/supabase';
 import { computeExpectedPosition, shouldCorrectDrift } from '@/lib/syncMath';
 import {
@@ -92,6 +94,27 @@ function serializeDemoQueue(items: RoomQueueItem[]): DemoQueueEntry[] {
   }));
 }
 
+export function sanitizeRoomQueue(items: unknown): RoomQueueItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.filter((item): item is RoomQueueItem => {
+    if (!item || typeof item !== 'object') return false;
+    const candidate = item as Partial<RoomQueueItem>;
+    if (typeof candidate.id !== 'string' || typeof candidate.trackId !== 'string') {
+      return false;
+    }
+    const track = candidate.track as Partial<PlayerTrack> | null | undefined;
+    if (!track || typeof track !== 'object') return false;
+    return (
+      typeof track.id === 'string' &&
+      typeof track.title === 'string' &&
+      typeof track.artist === 'string' &&
+      typeof track.audioUrl === 'string' &&
+      typeof track.gradientFrom === 'string' &&
+      typeof track.gradientTo === 'string'
+    );
+  });
+}
+
 export function useRoomSync({
   roomId,
   initialState,
@@ -115,10 +138,11 @@ export function useRoomSync({
     setRoomEndedHandler,
   } = usePlayer();
 
+  const initialSafeQueue = useMemo(() => sanitizeRoomQueue(initialQueue), [initialQueue]);
   const [roomState, setRoomState] = useState<RoomState | null>(initialState);
-  const [queue, setQueue] = useState<RoomQueueItem[]>(initialQueue);
-  const [queueHydrated, setQueueHydrated] = useState(initialQueue.length > 0);
-  const displayQueue = queueHydrated ? queue : initialQueue;
+  const [queue, setQueue] = useState<RoomQueueItem[]>(initialSafeQueue);
+  const [queueHydrated, setQueueHydrated] = useState(initialSafeQueue.length > 0);
+  const displayQueue = queueHydrated ? queue : initialSafeQueue;
   const [themeOverride, setThemeOverride] = useState<LivingRoomThemeId | null>(null);
   const themeId: LivingRoomThemeId = themeOverride ?? initialThemeId;
   const [activeTrack, setActiveTrack] = useState<PlayerTrack | null>(
@@ -175,16 +199,16 @@ export function useRoomSync({
         roomStateRef.current = initialState;
         lastVersionRef.current = Math.max(lastVersionRef.current, initialState.version);
       }
-      if (initialQueue.length > 0) {
-        setQueue(initialQueue);
+      if (initialSafeQueue.length > 0) {
+        setQueue(initialSafeQueue);
         setQueueHydrated(true);
       }
       const resolvedInitTrack =
         (initialState?.currentTrackId
           ? catalog.find((t) => t.id === initialState.currentTrackId) ??
-            initialQueue.find((q) => q.trackId === initialState.currentTrackId)?.track
+            initialSafeQueue.find((q) => q.trackId === initialState.currentTrackId)?.track
           : null) ??
-        initialQueue[0]?.track ??
+        initialSafeQueue[0]?.track ??
         null;
       if (resolvedInitTrack) {
         setActiveTrack(resolvedInitTrack);
@@ -192,7 +216,7 @@ export function useRoomSync({
       }
       setSyncStatus(source === 'sample' ? 'demo_sync' : 'connecting');
     }
-  }, [catalog, initialQueue, initialState, roomId, source]);
+  }, [catalog, initialSafeQueue, initialState, roomId, source]);
 
   useEffect(() => {
     setThemeOverride(null);
@@ -273,7 +297,7 @@ export function useRoomSync({
     try {
       serverOffsetMsRef.current = await fetchServerClockOffsetMs();
       const snapshot = await fetchLatestRoomSyncSnapshot(roomId, catalog);
-      setQueue(snapshot.queue);
+      setQueue(sanitizeRoomQueue(snapshot.queue));
       setQueueHydrated(true);
       if (snapshot.state) {
         await applyAuthoritativeSnapshot(snapshot.state, snapshot.currentTrack, true);
@@ -375,6 +399,95 @@ export function useRoomSync({
       };
     }
 
+    if (isBackendConfigured) {
+      const socket = getSocketClient();
+      if (!socket || !currentUserId) return;
+
+      let unmounted = false;
+      setSyncStatus('connecting');
+
+      const onRoomState = (payload: {
+        roomId?: string;
+        currentTrackId: string | null;
+        playbackStatus: RoomState['status'];
+        playbackPosition: number;
+        serverTimestamp: string;
+        updatedBy: string | null;
+        version: number;
+      }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        void applyAuthoritativeSnapshot({
+          roomId,
+          currentTrackId: payload.currentTrackId,
+          status: payload.playbackStatus,
+          positionSeconds: payload.playbackPosition,
+          serverTimestamp: payload.serverTimestamp,
+          hostId: hostUserId,
+          updatedBy: payload.updatedBy,
+          version: payload.version,
+        });
+      };
+
+      const onQueueUpdated = (payload: { roomId?: string; queue?: unknown }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        if (Array.isArray(payload.queue)) {
+          setQueue(sanitizeRoomQueue(payload.queue));
+          setQueueHydrated(true);
+        } else {
+          void fetchLatestRoomSyncSnapshot(roomId, catalog).then((snap) => {
+            if (!unmounted) {
+              setQueue(sanitizeRoomQueue(snap.queue));
+              setQueueHydrated(true);
+            }
+          });
+        }
+      };
+
+      const onThemeUpdated = (payload: { roomId?: string; themeId?: string }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        if (isLivingRoomThemeId(payload.themeId)) {
+          setThemeOverride(payload.themeId);
+        }
+      };
+
+      const onRoomClosed = (payload: { roomId?: string }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        setSyncError('This listening room was closed by the host.');
+        if (onRefreshRoom) void onRefreshRoom();
+      };
+
+      const joinSyncSocket = () => {
+        socket.emit('room:join', { roomId }, (ack?: { ok?: boolean }) => {
+          if (!unmounted && ack?.ok) {
+            void resyncFromBackend();
+          }
+        });
+      };
+
+      const onReconnect = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+          joinSyncSocket();
+        }
+      };
+
+      socket.on('room:state_updated', onRoomState);
+      socket.on('room:queue_updated', onQueueUpdated);
+      socket.on('room:theme_updated', onThemeUpdated);
+      socket.on('room:closed', onRoomClosed);
+      socket.on('connect', onReconnect);
+      if (socket.connected) joinSyncSocket();
+
+      return () => {
+        unmounted = true;
+        socket.off('room:state_updated', onRoomState);
+        socket.off('room:queue_updated', onQueueUpdated);
+        socket.off('room:theme_updated', onThemeUpdated);
+        socket.off('room:closed', onRoomClosed);
+        socket.off('connect', onReconnect);
+      };
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase || !currentUserId) return;
 
@@ -421,7 +534,10 @@ export function useRoomSync({
           queueFetchInFlightRef.current = true;
           void fetchLatestRoomSyncSnapshot(roomId, catalog)
             .then((snap) => {
-              if (!unmounted) setQueue(snap.queue);
+              if (!unmounted) {
+                setQueue(sanitizeRoomQueue(snap.queue));
+                setQueueHydrated(true);
+              }
             })
             .finally(() => {
               queueFetchInFlightRef.current = false;
@@ -477,7 +593,10 @@ export function useRoomSync({
             queueFetchInFlightRef.current = true;
             void fetchLatestRoomSyncSnapshot(roomId, catalog)
               .then((snap) => {
-                if (!unmounted) setQueue(snap.queue);
+                if (!unmounted) {
+                  setQueue(sanitizeRoomQueue(snap.queue));
+                  setQueueHydrated(true);
+                }
               })
               .finally(() => {
                 queueFetchInFlightRef.current = false;

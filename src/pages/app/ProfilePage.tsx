@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Heart, ListMusic, LogOut, Settings } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button, LinkButton } from '@/components/common/Button';
@@ -11,12 +12,21 @@ import { useLibrary } from '@/context/LibraryContext';
 import { usePlayer } from '@/context/PlayerContext';
 
 export function ProfilePage() {
+  const navigate = useNavigate();
   const { authStatus, profile, signOut } = useAuth();
   const { catalog, playTrack } = usePlayer();
   const { favoriteIds, playlists } = useLibrary();
 
   const [activeTab, setActiveTab] = useState<'favorites' | 'playlists'>('favorites');
   const favoriteTracks = catalog.filter((t) => favoriteIds.has(t.id));
+
+  async function handleSignOut() {
+    try {
+      await signOut();
+    } finally {
+      navigate('/login', { replace: true });
+    }
+  }
 
   const initials = profile.displayName
     .split(' ')
@@ -56,7 +66,7 @@ export function ProfilePage() {
               Edit Profile &amp; Settings
             </LinkButton>
             {authStatus === 'authenticated' ? (
-              <Button type="button" variant="ghost" size="md" onClick={() => void signOut()}>
+              <Button type="button" variant="ghost" size="md" onClick={() => void handleSignOut()}>
                 <LogOut className="h-4 w-4" />
                 Sign Out
               </Button>

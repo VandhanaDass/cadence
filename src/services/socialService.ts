@@ -1,3 +1,5 @@
+import { apiRequest, getAccessToken } from '@/lib/apiClient';
+import { isBackendConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { isUuidString } from '@/services/roomSyncService';
 import type {
@@ -17,6 +19,13 @@ export const REACTION_PRESETS = [
 ] as const;
 
 export async function fetchRoomMessages(roomId: string): Promise<ChatMessage[]> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ messages: ChatMessage[] }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/messages`
+    );
+    return res.messages;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) return [];
 
@@ -71,6 +80,14 @@ export async function sendRoomMessageRpc(roomId: string, content: string): Promi
   const trimmed = content.trim();
   if (!trimmed) throw new Error('Message cannot be empty.');
   if (trimmed.length > 1000) throw new Error('Message cannot exceed 1000 characters.');
+
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ message: ChatMessage }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/messages`,
+      { method: 'POST', body: { content: trimmed } }
+    );
+    return res.message;
+  }
 
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
@@ -147,6 +164,37 @@ export async function persistRoomReaction(
 }
 
 export async function fetchRoomDedications(roomId: string): Promise<RoomDedication[]> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{
+      dedications: Array<{
+        id: string;
+        roomId: string;
+        fromUserId: string;
+        fromUserName: string;
+        toUserId: string | null;
+        toUserName: string | null;
+        trackId: string;
+        trackTitle: string;
+        trackArtist: string;
+        note: string;
+        createdAt: string;
+      }>;
+    }>(`/api/rooms/${encodeURIComponent(roomId)}/dedications`);
+    return res.dedications.map((d) => ({
+      id: d.id,
+      roomId: d.roomId,
+      fromUserId: d.fromUserId,
+      fromName: d.fromUserName,
+      toUserId: d.toUserId,
+      toName: d.toUserName ?? 'Everyone',
+      trackId: d.trackId,
+      trackTitle: d.trackTitle,
+      trackArtist: d.trackArtist,
+      note: d.note,
+      createdAt: d.createdAt,
+    }));
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) return [];
 
@@ -205,17 +253,25 @@ export async function sendRoomDedicationRpc(
   trackId: string,
   note: string
 ): Promise<void> {
+  const trimmedNote = note.trim();
+  if (trimmedNote.length > 300) {
+    throw new Error('Dedication message cannot exceed 300 characters.');
+  }
+
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/dedications`, {
+      method: 'POST',
+      body: { toUserId, trackId, note: trimmedNote },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
 
   const { data: userRes } = await supabase.auth.getUser();
   const user = userRes?.user;
   if (!user) throw new Error('Please log in to send dedications.');
-
-  const trimmedNote = note.trim();
-  if (trimmedNote.length > 300) {
-    throw new Error('Dedication message cannot exceed 300 characters.');
-  }
 
   const { error } = await supabase.from('dedications').insert({
     room_id: roomId,
@@ -229,6 +285,36 @@ export async function sendRoomDedicationRpc(
 }
 
 export async function fetchNotifications(): Promise<AppNotification[]> {
+  if (isBackendConfigured) {
+    if (!getAccessToken()) return [];
+    const res = await apiRequest<{
+      notifications: Array<{
+        id: string;
+        userId: string;
+        type: string;
+        title: string;
+        body: string;
+        metadata?: Record<string, unknown>;
+        isRead: boolean;
+        createdAt: string;
+      }>;
+    }>('/api/notifications');
+    return res.notifications.map((n) => ({
+      id: n.id,
+      userId: n.userId,
+      type: n.type,
+      title: n.title,
+      body: n.body,
+      isRead: n.isRead,
+      createdAt: n.createdAt,
+      roomId: n.metadata?.room_id
+        ? String(n.metadata.room_id)
+        : n.metadata?.roomId
+          ? String(n.metadata.roomId)
+          : null,
+    }));
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) return [];
 
@@ -262,6 +348,10 @@ export async function fetchNotifications(): Promise<AppNotification[]> {
 }
 
 export async function markNotificationReadRpc(id: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) return;
   const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
@@ -269,6 +359,10 @@ export async function markNotificationReadRpc(id: string): Promise<void> {
 }
 
 export async function markAllNotificationsReadRpc(): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest('/api/notifications/read-all', { method: 'PATCH' });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) return;
   const { data: userRes } = await supabase.auth.getUser();

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Bookmark, Check, Heart, ListPlus, Pause, Play, Plus } from 'lucide-react';
-import { Tilt3DCard } from '@/components/motion/MotionPrimitives';
 import { useLibrary } from '@/context/LibraryContext';
 import { usePlayer } from '@/context/PlayerContext';
 import type { PlayerTrack } from '@/types';
@@ -115,7 +114,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
           />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <p className="truncate font-display text-sm font-semibold text-[var(--cadence-text)]">
+              <p className="truncate text-sm font-semibold text-[var(--cadence-text)]">
                 {track.title}
               </p>
               {isThisPlaying && <EqualizerBars active className="shrink-0" />}
@@ -216,9 +215,8 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
   }
 
   return (
-    <Tilt3DCard className="rounded-3xl">
       <article
-        className={`cadence-surface group relative flex min-w-0 flex-col rounded-3xl p-4 shadow-[var(--cadence-shadow-sm)] transition-all duration-300 hover:border-[var(--cadence-accent-soft-border)] hover:shadow-[var(--cadence-shadow-card)] ${
+        className={`cadence-surface group relative flex min-w-0 flex-col rounded-3xl p-4 shadow-[var(--cadence-shadow-sm)] transition-all duration-200 hover:border-[var(--cadence-accent-soft-border)] hover:shadow-[var(--cadence-shadow-card)] ${
           isCurrent
             ? 'border-[var(--cadence-accent-primary)] ring-1 ring-[var(--cadence-accent-soft-border)]'
             : ''
@@ -250,7 +248,7 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
         <div className="mt-4 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">
+              <h3 className="truncate text-base font-semibold text-[var(--cadence-text)]">
                 {track.title}
               </h3>
               {isThisPlaying && <EqualizerBars active className="shrink-0" />}
@@ -324,6 +322,5 @@ export function TrackCard({ track, variant = 'grid' }: TrackCardProps) {
           </div>
         </div>
       </article>
-    </Tilt3DCard>
   );
 }

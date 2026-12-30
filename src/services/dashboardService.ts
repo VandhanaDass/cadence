@@ -1,5 +1,6 @@
+import { apiRequest, getAccessToken } from '@/lib/apiClient';
 import { getSupabaseClient } from '@/lib/supabase';
-import { isSupabaseConfigured } from '@/lib/env';
+import { isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import type { FriendActivityItem, SamplePlaylist, SampleRoom } from '@/data/mockUiData';
 import {
   fetchDiscoveryCatalogue,
@@ -117,6 +118,113 @@ export async function fetchHomeDashboardData(): Promise<DashboardData> {
     activeRooms: { items: [], source: 'sample', isLiveBackend: false },
     friendsActivity: { items: [], source: 'sample', isLiveBackend: false },
   };
+
+  if (isBackendConfigured) {
+    let profile = fallback.profile;
+    let authState: DashboardData['authState'] = 'signed_out';
+    let showListeningActivity = true;
+    let recentlyPlayed = fallback.recentlyPlayed;
+    let activeRooms = fallback.activeRooms;
+
+    if (getAccessToken()) {
+      try {
+        const [meRes, snapRes] = await Promise.all([
+          apiRequest<{
+            user: {
+              id: string;
+              email: string;
+              profile: {
+                id: string;
+                displayName: string;
+                username: string;
+                avatarUrl: string | null;
+                favoriteGenres: string[];
+              };
+              settings: { showListeningActivity: boolean };
+            };
+          }>('/api/auth/me'),
+          apiRequest<{ recentHistoryIds: string[] }>('/api/library/snapshot').catch(() => ({
+            recentHistoryIds: [],
+          })),
+        ]);
+        authState = 'authenticated';
+        profile = {
+          id: meRes.user.profile.id,
+          displayName: meRes.user.profile.displayName,
+          username: meRes.user.profile.username,
+          avatarUrl: meRes.user.profile.avatarUrl,
+          favoriteGenres: meRes.user.profile.favoriteGenres ?? [],
+          source: 'supabase',
+        };
+        showListeningActivity = meRes.user.settings.showListeningActivity;
+        if (snapRes.recentHistoryIds.length > 0) {
+          const trackMap = new Map(catalogue.tracks.map((t) => [t.id, t]));
+          const items = snapRes.recentHistoryIds
+            .map((id) => trackMap.get(id))
+            .filter((t): t is PlayerTrack => Boolean(t))
+            .slice(0, 6);
+          if (items.length > 0) {
+            recentlyPlayed = { items, source: 'supabase', isRealHistory: true };
+          }
+        }
+      } catch {
+        // Keep signed_out fallback
+      }
+    }
+
+    try {
+      const roomsRes = await apiRequest<{
+        rooms: Array<{
+          id: string;
+          name: string;
+          description: string;
+          currentTrackTitle: string;
+          currentTrackArtist: string;
+          participantCount: number | null;
+          maxMembers: number;
+          playbackStatus: string;
+          isPublic: boolean;
+          inviteCode: string;
+          gradientFrom: string;
+          gradientTo: string;
+        }>;
+      }>('/api/rooms/public', { auth: false });
+      if (roomsRes.rooms.length > 0) {
+        activeRooms = {
+          items: roomsRes.rooms.slice(0, 4).map((r) => ({
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            hostName: 'Host',
+            hostInitials: 'HS',
+            currentTrack: r.currentTrackTitle,
+            currentArtist: r.currentTrackArtist,
+            genre: 'Public Room',
+            participantCount: r.participantCount,
+            capacity: r.maxMembers,
+            status: r.playbackStatus === 'playing' ? 'live' : 'paused',
+            isPublic: r.isPublic,
+            inviteCode: r.inviteCode,
+            gradientFrom: r.gradientFrom,
+            gradientTo: r.gradientTo,
+          })),
+          source: 'supabase',
+          isLiveBackend: true,
+        };
+      }
+    } catch {
+      // Ignore rooms fetch failure
+    }
+
+    return {
+      ...fallback,
+      profile,
+      authState,
+      showListeningActivity,
+      recentlyPlayed,
+      activeRooms,
+    };
+  }
 
   const supabase = getSupabaseClient();
   if (!supabase) {

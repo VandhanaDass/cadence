@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { AuthCardLayout } from '@/components/auth/AuthCardLayout';
@@ -10,7 +10,11 @@ import { sanitizeRedirectPath, validateEmail } from '@/lib/authValidation';
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { signIn, resendConfirmationEmail } = useAuth();
+  const { signIn, resendConfirmationEmail, clearSignedOutExplicitly } = useAuth();
+
+  useEffect(() => {
+    clearSignedOutExplicitly?.();
+  }, [clearSignedOutExplicitly]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,7 +26,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const redirectTo = sanitizeRedirectPath(searchParams.get('redirect'), '/home');
+  const redirectTo = sanitizeRedirectPath(searchParams.get('redirect'), '/dashboard');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

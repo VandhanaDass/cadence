@@ -1,4 +1,5 @@
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { apiRequest, getAccessToken } from '@/lib/apiClient';
+import { allowDemoMode, isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { SAMPLE_TRACKS } from '@/data/mockUiData';
 import { appendDemoListeningHistory } from '@/services/libraryService';
@@ -180,6 +181,28 @@ export async function recordListeningHistory(
       );
     }
   };
+
+  if (isBackendConfigured) {
+    if (!getAccessToken()) return;
+    try {
+      let persistedTrackId = trackId;
+      if (!isUuidString(persistedTrackId)) {
+        if (track && (track.provider === 'youtube' || track.youtubeVideoId || trackId.startsWith('yt:'))) {
+          persistedTrackId = await ensureTrackUuidInSupabase(track);
+        } else {
+          return;
+        }
+      }
+      await apiRequest('/api/library/history', {
+        method: 'POST',
+        body: { trackId: persistedTrackId },
+      });
+      emitHistoryEvent(persistedTrackId);
+    } catch {
+      // Non-blocking
+    }
+    return;
+  }
 
   const supabase = getSupabaseClient();
   if (!supabase) {

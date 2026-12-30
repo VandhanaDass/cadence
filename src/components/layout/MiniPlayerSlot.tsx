@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   AlertCircle,
   ListMusic,
@@ -34,35 +35,59 @@ export function MiniPlayerSlot() {
   } = usePlayer();
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSeconds ?? 0;
+  const progressPercent =
+    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
 
   return (
-    <div
+    <motion.div
       data-testid="mini-player"
-      className="fixed inset-x-0 bottom-[56px] z-[var(--cadence-z-sticky)] border-t border-[var(--cadence-border)] bg-[var(--cadence-backdrop-bar)] px-3 py-2 backdrop-blur-xl lg:static lg:inset-auto lg:bottom-auto lg:px-6 lg:py-3"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      className="fixed inset-x-0 bottom-[56px] z-[var(--cadence-z-sticky)] border-t border-[var(--cadence-border)] bg-[var(--cadence-backdrop-bar)] px-3 py-2.5 text-[var(--cadence-text)] shadow-[var(--cadence-shadow-elevated)] backdrop-blur-2xl lg:static lg:inset-auto lg:bottom-auto lg:px-6 lg:py-3.5"
     >
+      {/* Mobile subtle progress indicator along top edge */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-[var(--cadence-surface-muted)] lg:hidden"
+      >
+        <div
+          className="h-full bg-[var(--cadence-accent-primary)] transition-[width] duration-200"
+          style={{ width: `${progressPercent}%` }}
+        />
+      </div>
+
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 lg:gap-6">
         {/* Track Info */}
-        <div className="flex min-w-0 flex-1 items-center gap-3 lg:w-64 lg:flex-none">
-          {currentTrack ? (
-            <ArtworkCover
-              from={currentTrack.gradientFrom}
-              to={currentTrack.gradientTo}
-              src={currentTrack.artworkUrl}
-              label={currentTrack.title}
-              size="xs"
-            />
-          ) : (
-            <div className="h-10 w-10 shrink-0 rounded-xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)]" />
-          )}
+        <div className="flex min-w-0 flex-1 items-center gap-3.5 lg:w-72 lg:flex-none">
+          <div
+            className={`relative shrink-0 rounded-xl transition-shadow duration-300 ${
+              isPlaying && currentTrack
+                ? 'ring-2 ring-[var(--cadence-accent-soft-border)] shadow-[var(--cadence-shadow-sm)]'
+                : 'ring-1 ring-[var(--cadence-border)]'
+            }`}
+          >
+            {currentTrack ? (
+              <ArtworkCover
+                from={currentTrack.gradientFrom}
+                to={currentTrack.gradientTo}
+                src={currentTrack.artworkUrl}
+                label={currentTrack.title}
+                size="xs"
+              />
+            ) : (
+              <div className="h-10 w-10 rounded-xl bg-[var(--cadence-surface-muted)]" />
+            )}
+          </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-0.5">
             <Link
               to="/player"
-              className="block truncate text-xs font-semibold text-[var(--cadence-text)] hover:text-[var(--cadence-accent-primary)]"
+              className="block truncate text-[13px] font-semibold text-[var(--cadence-text)] transition-colors hover:text-[var(--cadence-accent-primary)] focus-visible:rounded"
             >
               {currentTrack ? currentTrack.title : 'No track selected'}
             </Link>
-            <p className="truncate text-[11px] text-[var(--cadence-text-muted)]">
+            <p className="truncate text-xs text-[var(--cadence-text-secondary)]">
               {error ? (
                 <span className="inline-flex items-center gap-1 text-[var(--cadence-error)]">
                   <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -71,14 +96,14 @@ export function MiniPlayerSlot() {
               ) : currentTrack ? (
                 currentTrack.artist
               ) : (
-                'Choose a track to listen'
+                <span className="text-[var(--cadence-text-muted)]">Choose a track to listen</span>
               )}
             </p>
           </div>
         </div>
 
         {/* Playback Controls & Progress */}
-        <div className="flex items-center gap-2 lg:flex-1 lg:max-w-md lg:flex-col lg:gap-1.5">
+        <div className="flex items-center gap-2 lg:flex-1 lg:max-w-lg lg:flex-col lg:gap-1.5">
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -89,11 +114,13 @@ export function MiniPlayerSlot() {
               <SkipBack className="h-4 w-4" />
             </button>
 
-            <button
+            <motion.button
               type="button"
               onClick={togglePlayPause}
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--cadence-text)] text-[var(--cadence-text-inverse)] shadow transition hover:scale-105 cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--cadence-accent-primary)] text-[var(--cadence-text-inverse)] shadow-[var(--cadence-shadow-glow)] transition-opacity hover:opacity-95 cursor-pointer"
             >
               {isLoading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -102,7 +129,7 @@ export function MiniPlayerSlot() {
               ) : (
                 <Play className="h-4 w-4 fill-current ml-0.5" />
               )}
-            </button>
+            </motion.button>
 
             <button
               type="button"
@@ -114,8 +141,8 @@ export function MiniPlayerSlot() {
             </button>
           </div>
 
-          <div className="hidden w-full items-center gap-2 text-[10px] font-mono text-[var(--cadence-text-muted)] lg:flex">
-            <span className="w-9 text-right">{formatTime(currentTime)}</span>
+          <div className="hidden w-full items-center gap-2.5 text-[11px] font-medium tabular-nums text-[var(--cadence-text-muted)] lg:flex">
+            <span className="w-10 text-right">{formatTime(currentTime)}</span>
             <input
               type="range"
               min={0}
@@ -124,20 +151,20 @@ export function MiniPlayerSlot() {
               value={Math.min(currentTime, effectiveDuration || 1)}
               onChange={(e) => seek(Number(e.target.value))}
               aria-label="Mini player progress"
-              className="h-1 flex-1 cursor-pointer accent-violet-500"
+              className="h-1.5 flex-1 cursor-pointer rounded-full bg-[var(--cadence-surface-muted)] accent-[var(--cadence-accent-primary)]"
             />
-            <span className="w-9">{formatTime(effectiveDuration)}</span>
+            <span className="w-10">{formatTime(effectiveDuration)}</span>
           </div>
         </div>
 
         {/* Right Controls: Volume + Expand */}
-        <div className="flex items-center gap-2 lg:w-56 lg:justify-end">
+        <div className="flex items-center gap-2 lg:w-60 lg:justify-end">
           <div className="hidden items-center gap-2 lg:flex">
             <button
               type="button"
               onClick={toggleMute}
               aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-              className="text-[var(--cadence-text-secondary)] hover:text-[var(--cadence-text)] cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--cadence-text-secondary)] transition hover:bg-[var(--cadence-surface-muted)] hover:text-[var(--cadence-text)] cursor-pointer"
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="h-4 w-4 text-[var(--cadence-error)]" />
@@ -153,7 +180,7 @@ export function MiniPlayerSlot() {
               value={isMuted ? 0 : volume}
               onChange={(e) => setVolume(Number(e.target.value))}
               aria-label="Mini player volume"
-              className="w-20 cursor-pointer accent-sky-400"
+              className="h-1.5 w-20 cursor-pointer rounded-full bg-[var(--cadence-surface-muted)] accent-[var(--cadence-accent-primary)]"
             />
           </div>
 
@@ -163,7 +190,7 @@ export function MiniPlayerSlot() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Open current track on YouTube"
-              className="hidden sm:inline-flex h-9 items-center rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] px-2.5 text-[11px] font-semibold text-[var(--cadence-accent-cyan)] hover:bg-[var(--cadence-surface-hover)]"
+              className="hidden sm:inline-flex h-9 items-center rounded-xl border border-[var(--cadence-border)] bg-[var(--cadence-surface)] px-2.5 text-[11px] font-semibold text-[var(--cadence-accent-primary)] transition hover:border-[var(--cadence-accent-soft-border)] hover:bg-[var(--cadence-surface-elevated)]"
             >
               YouTube
             </a>
@@ -172,7 +199,7 @@ export function MiniPlayerSlot() {
           <Link
             to="/player"
             aria-label="Open queue in player"
-            className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-hover)]"
+            className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] transition hover:border-[var(--cadence-accent-soft-border)] hover:text-[var(--cadence-text)]"
           >
             <ListMusic className="h-4 w-4" />
           </Link>
@@ -180,13 +207,13 @@ export function MiniPlayerSlot() {
           <Link
             to="/player"
             aria-label="Expand player"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] px-2.5 text-xs font-medium text-[var(--cadence-text)] hover:bg-[var(--cadence-surface-hover)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--cadence-border)] bg-[var(--cadence-surface)] px-3 text-xs font-medium text-[var(--cadence-text)] transition hover:border-[var(--cadence-accent-soft-border)] hover:bg-[var(--cadence-surface-elevated)]"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <Maximize2 className="h-3.5 w-3.5 text-[var(--cadence-accent-primary)]" />
             <span className="hidden sm:inline">Player</span>
           </Link>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }

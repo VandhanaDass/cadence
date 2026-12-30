@@ -55,7 +55,7 @@ import { usePlayer } from '@/context/PlayerContext';
 import { getLivingRoomTheme } from '@/lib/livingRoomThemes';
 import { useRoomPresence } from '@/hooks/useRoomPresence';
 import { useRoomSocial } from '@/hooks/useRoomSocial';
-import { useRoomSync } from '@/hooks/useRoomSync';
+import { sanitizeRoomQueue, useRoomSync } from '@/hooks/useRoomSync';
 import {
   closeRoom,
   fetchRoomDetail,
@@ -325,6 +325,7 @@ export function ListeningRoomPage() {
   }
 
   const { room, members, currentUserId, currentUserRole, source } = detail;
+  const safeQueue = sanitizeRoomQueue(queue);
   const isHost = source === 'sample' ? !isDemoMember : currentUserRole === 'host';
   const canManageQueue = canControlPlayback;
   const canEditRoomMeta =
@@ -349,7 +350,7 @@ export function ListeningRoomPage() {
     return roomState?.status === 'playing' || isPlaying ? onlineCount : 0;
   }
 
-  const stageTrack = activeTrack ?? queue[0]?.track ?? catalog[0];
+  const stageTrack = activeTrack ?? safeQueue[0]?.track ?? catalog[0];
   const stageDuration = duration > 0 ? duration : stageTrack?.durationSeconds ?? 16;
   const sharedIsPlaying = roomState ? roomState.status === 'playing' : isPlaying;
 
@@ -827,7 +828,7 @@ export function ListeningRoomPage() {
                   </div>
                 </div>
 
-                {/* Transport Controls (Host/Mod editable, Member read-only) */}
+                {/* Transport Controls (Collaborative: all room members can control playback) */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-2.5">
                     <button
@@ -951,7 +952,7 @@ export function ListeningRoomPage() {
                 <div className="flex items-center gap-2">
                   <ListMusic className="h-4 w-4 text-[var(--cadence-accent-primary)]" />
                   <h3 className="font-display text-sm font-bold text-[var(--cadence-text)]">
-                    Shared Queue ({queue.length})
+                    Shared Queue ({safeQueue.length})
                   </h3>
                 </div>
                 <span className="text-[11px] font-medium text-[var(--cadence-accent-primary)]">
@@ -959,11 +960,11 @@ export function ListeningRoomPage() {
                 </span>
               </div>
 
-              {queue.length === 0 ? (
+              {safeQueue.length === 0 ? (
                 <p className="py-4 text-xs text-[var(--cadence-text-muted)]">No tracks queued in this room yet.</p>
               ) : (
                 <div className="space-y-2.5">
-                  {queue.map((item, idx) => (
+                  {safeQueue.map((item, idx) => (
                     <div
                       key={item.id}
                       className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-elevated)] p-2.5"
@@ -1014,7 +1015,7 @@ export function ListeningRoomPage() {
                           </button>
                           <button
                             type="button"
-                            disabled={idx === queue.length - 1}
+                            disabled={idx === safeQueue.length - 1}
                             onClick={() => void hostMoveQueueItem(idx, 'down')}
                             aria-label={`Move ${item.track.title} down`}
                             className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] disabled:opacity-30 cursor-pointer"

@@ -8,10 +8,20 @@ import {
 } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
+  apiRequest,
+  clearAuthTokens,
+  getAccessToken,
+  getRefreshToken,
+  setAuthTokenPersistence,
+  setAuthTokens,
+} from '@/lib/apiClient';
+import {
+  isBackendConfigured,
   isProductionMissingSupabase,
   isSupabaseConfigured,
   supabaseConfigError,
 } from '@/lib/env';
+import { disconnectSocketClient } from '@/lib/socketClient';
 import {
   clearAuthSessionStorage,
   getSupabaseClient,
@@ -136,6 +146,8 @@ interface AuthContextValue {
   isDemoMode: boolean;
   configError: string | null;
   passwordRecoveryPending: boolean;
+  signedOutExplicitly: boolean;
+  clearSignedOutExplicitly: () => void;
   profile: UserProfileRecord;
   settings: UserSettingsRecord;
   signIn: (email: string, password: string, rememberSession?: boolean) => Promise<void>;
@@ -172,8 +184,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isSupabaseConfigured ? 'loading' : 'unconfigured'
   );
   const [passwordRecoveryPending, setPasswordRecoveryPending] = useState(false);
+  const [signedOutExplicitly, setSignedOutExplicitly] = useState(false);
   const [profile, setProfile] = useState<UserProfileRecord>(initialDemo.profile);
   const [settings, setSettings] = useState<UserSettingsRecord>(initialDemo.settings);
+  const clearSignedOutExplicitly = useCallback(() => setSignedOutExplicitly(false), []);
 
   const loadProfileAndSettings = useCallback(async (authUser: User) => {
     const supabase = getSupabaseClient();
@@ -248,6 +262,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshAccount = useCallback(async () => {
+    if (isBackendConfigured) {
+      const token = getAccessToken();
+      if (!token && !getRefreshToken()) {
+        setSignedOutExplicitly(false);
+        setUser(null);
+        setAuthStatus('signed_out');
+        setProfile(SIGNED_OUT_PROFILE);
+        setSettings(DEFAULT_SETTINGS);
+        return;
+      }
+
+      try {
+        const res = await apiRequest<{
+          user: {
+            id: string;
+            email: string;
+            profile: UserProfileRecord;
+            settings: UserSettingsRecord;
+          };
+        }>('/api/auth/me');
+        setSignedOutExplicitly(false);
+        setUser({ id: res.user.id, email: res.user.email } as User);
+        setAuthStatus('authenticated');
+        setProfile(res.user.profile);
+        setSettings(res.user.settings);
+      } catch {
+        clearAuthTokens();
+        disconnectSocketClient();
+        setSignedOutExplicitly(false);
+        setUser(null);
+        setAuthStatus('signed_out');
+        setProfile(SIGNED_OUT_PROFILE);
+        setSettings(DEFAULT_SETTINGS);
+      }
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
       setAuthStatus('unconfigured');
@@ -266,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const { data, error } = await supabase.auth.getUser();
       if (!error && data?.user) {
+        setSignedOutExplicitly(false);
         setUser(data.user);
         setAuthStatus('authenticated');
         await loadProfileAndSettings(data.user);
@@ -274,6 +326,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await supabase.auth.signOut().catch(() => {});
           clearAuthSessionStorage();
         }
+        setSignedOutExplicitly(false);
         setUser(null);
         setAuthStatus('signed_out');
         setProfile(SIGNED_OUT_PROFILE);
@@ -281,6 +334,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       clearAuthSessionStorage();
+      setSignedOutExplicitly(false);
       setUser(null);
       setAuthStatus('signed_out');
       setProfile(SIGNED_OUT_PROFILE);
@@ -289,6 +343,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfileAndSettings]);
 
   useEffect(() => {
+    if (isBackendConfigured) {
+      const timer = setTimeout(() => {
+        void refreshAccount();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
@@ -302,11 +363,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (session?.user) {
+        setSignedOutExplicitly(false);
         setUser(session.user);
         setAuthStatus('authenticated');
         void loadProfileAndSettings(session.user);
       } else {
         setPasswordRecoveryPending(false);
+        setSignedOutExplicitly(false);
         setUser(null);
         setAuthStatus('signed_out');
         setProfile(SIGNED_OUT_PROFILE);
@@ -321,6 +384,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfileAndSettings, refreshAccount]);
 
   const signIn = useCallback(async (email: string, password: string, rememberSession = true) => {
+    if (isBackendConfigured) {
+      setAuthTokenPersistence(rememberSession);
+      const res = await apiRequest<{
+        accessToken: string;
+        refreshToken: string;
+        user: {
+          id: string;
+          email: string;
+          profile: UserProfileRecord;
+          settings: UserSettingsRecord;
+        };
+      }>('/api/auth/login', {
+        method: 'POST',
+        auth: false,
+        body: { email: email.trim(), password },
+      });
+      setAuthTokens(res.accessToken, res.refreshToken);
+      setSignedOutExplicitly(false);
+      setUser({ id: res.user.id, email: res.user.email } as User);
+      setAuthStatus('authenticated');
+      setProfile(res.user.profile);
+      setSettings(res.user.settings);
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error(
@@ -335,6 +423,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (error) throw new Error(formatAuthError(error, 'Unable to sign in.'));
     if (data.user) {
+      setSignedOutExplicitly(false);
       setUser(data.user);
       setAuthStatus('authenticated');
       await loadProfileAndSettings(data.user);
@@ -342,6 +431,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfileAndSettings]);
 
   const signUp = useCallback(async ({ fullName, username, email, password }: SignUpInput) => {
+    if (isBackendConfigured) {
+      const cleanName = fullName.trim();
+      const cleanUsername = normalizeUsername(username);
+      const usernameError = validateUsername(cleanUsername);
+      if (usernameError) throw new Error(usernameError);
+
+      const res = await apiRequest<{
+        accessToken: string;
+        refreshToken: string;
+        user: {
+          id: string;
+          email: string;
+          profile: UserProfileRecord;
+          settings: UserSettingsRecord;
+        };
+      }>('/api/auth/signup', {
+        method: 'POST',
+        auth: false,
+        body: {
+          fullName: cleanName,
+          username: cleanUsername,
+          email: email.trim(),
+          password,
+        },
+      });
+      setAuthTokens(res.accessToken, res.refreshToken);
+      setSignedOutExplicitly(false);
+      setUser({ id: res.user.id, email: res.user.email } as User);
+      setAuthStatus('authenticated');
+      setProfile(res.user.profile);
+      setSettings(res.user.settings);
+      return { needsEmailConfirm: false };
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error(
@@ -377,6 +500,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       throw new Error('An account with this email address already exists. Try logging in instead.');
     }
+    setSignedOutExplicitly(false);
     return { needsEmailConfirm: Boolean(data.user && !data.session) };
   }, []);
 
@@ -398,6 +522,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    if (isBackendConfigured) {
+      const refreshToken = getRefreshToken();
+      if (refreshToken || getAccessToken()) {
+        await apiRequest('/api/auth/logout', {
+          method: 'POST',
+          body: refreshToken ? { refreshToken } : {},
+        }).catch(() => {});
+      }
+      clearAuthTokens();
+      disconnectSocketClient();
+      setPasswordRecoveryPending(false);
+      setUser(null);
+      setAuthStatus('signed_out');
+      setProfile(SIGNED_OUT_PROFILE);
+      setSettings(DEFAULT_SETTINGS);
+      setSignedOutExplicitly(true);
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -407,10 +550,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthStatus('signed_out');
     setProfile(SIGNED_OUT_PROFILE);
     setSettings(DEFAULT_SETTINGS);
+    setSignedOutExplicitly(true);
     if (error) throw new Error(formatAuthError(error, 'Unable to sign out.'));
   }, []);
 
   const resetPassword = useCallback(async (email: string) => {
+    if (isBackendConfigured) {
+      await apiRequest('/api/auth/forgot-password', {
+        method: 'POST',
+        auth: false,
+        body: { email: email.trim() },
+      });
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error('Supabase is not configured (.env). Add your project credentials first.');
@@ -422,6 +575,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updatePassword = useCallback(async (newPassword: string) => {
+    if (isBackendConfigured) {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('token') ?? '';
+      if (!token) {
+        throw new Error('Password reset token is missing from the recovery URL.');
+      }
+      await apiRequest('/api/auth/reset-password', {
+        method: 'POST',
+        auth: false,
+        body: { token, newPassword },
+      });
+      setPasswordRecoveryPending(false);
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
       throw new Error('Supabase is not configured (.env).');
@@ -434,6 +602,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const checkUsernameAvailable = useCallback(async (rawUsername: string): Promise<boolean> => {
     const clean = normalizeUsername(rawUsername);
     if (validateUsername(clean)) return false;
+
+    if (isBackendConfigured) {
+      try {
+        const res = await apiRequest<{ available: boolean }>(
+          `/api/auth/username-available?username=${encodeURIComponent(clean)}`,
+          { auth: false }
+        );
+        return Boolean(res.available);
+      } catch {
+        return true;
+      }
+    }
 
     const supabase = getSupabaseClient();
     if (!supabase) {
@@ -477,6 +657,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         onboardingCompleted: nextOnboarding,
       };
 
+      if (isBackendConfigured) {
+        const res = await apiRequest<{ profile: UserProfileRecord }>('/api/profile', {
+          method: 'PATCH',
+          body: {
+            displayName: nextDisplay,
+            username: nextUsername,
+            bio: nextBio,
+            avatarUrl: nextAvatar,
+            favoriteGenres: nextGenres,
+          },
+        });
+        setProfile(res.profile);
+        return;
+      }
+
       const supabase = getSupabaseClient();
       if (!supabase) {
         if (isProductionMissingSupabase) {
@@ -518,6 +713,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(
     async (patch: Partial<UserSettingsRecord>) => {
       const next = { ...settings, ...patch };
+      if (isBackendConfigured) {
+        const res = await apiRequest<{ settings: UserSettingsRecord }>('/api/settings', {
+          method: 'PATCH',
+          body: patch,
+        });
+        setSettings(res.settings);
+        return;
+      }
+
       const supabase = getSupabaseClient();
 
       if (!supabase) {
@@ -579,6 +783,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const usernameErr = validateUsername(nextProfile.username);
       if (usernameErr) throw new Error(usernameErr);
+
+      if (isBackendConfigured) {
+        const res = await apiRequest<{
+          profile: UserProfileRecord;
+          settings: UserSettingsRecord;
+        }>('/api/onboarding', {
+          method: 'POST',
+          body: {
+            displayName: nextProfile.displayName,
+            username: nextProfile.username,
+            avatarUrl: nextProfile.avatarUrl,
+            bio: nextProfile.bio,
+            favoriteGenres: nextProfile.favoriteGenres,
+            showListeningActivity: nextSettings.showListeningActivity,
+            allowFriendRequests: nextSettings.allowFriendRequests,
+            allowRoomInvites: nextSettings.allowRoomInvites,
+            skipped: input.skipped,
+          },
+        });
+        setProfile(res.profile);
+        setSettings(res.settings);
+        return;
+      }
 
       const supabase = getSupabaseClient();
       if (!supabase) {
@@ -645,6 +872,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isDemoMode,
         configError: supabaseConfigError,
         passwordRecoveryPending,
+        signedOutExplicitly,
+        clearSignedOutExplicitly,
         profile,
         settings,
         signIn,

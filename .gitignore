@@ -5,6 +5,7 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+*.tsbuildinfo
 
 # Environment variables
 .env
@@ -13,7 +14,7 @@ dist-ssr/
 .env.test
 .env.txt
 .env.*
-!.env.example
+!**/.env.example
 
 # Supabase CLI temp files
 supabase/.temp/

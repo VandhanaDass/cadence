@@ -70,6 +70,21 @@ export function DiscoverPage() {
   const [fetchStatus, setFetchStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [uiOverride, setUiOverride] = useState<UiPreviewState>('ready');
 
+  useEffect(() => {
+    setSearchInput(initialQuery);
+    setDebouncedQuery(initialQuery);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    setSelectedGenre(initialGenre);
+  }, [initialGenre]);
+
+  useEffect(() => {
+    if (initialLangParam === 'ta' || initialTamilCategory) {
+      setYtLanguage('ta');
+    }
+  }, [initialLangParam, initialTamilCategory]);
+
   const loadCatalogue = useCallback(async (force = false) => {
     setFetchStatus('loading');
     try {
@@ -286,7 +301,7 @@ export function DiscoverPage() {
                 onClick={() => handleSelectGenre(category)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                   active
-                    ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-600/20'
+                    ? 'bg-[var(--cadence-accent-primary)] text-[var(--cadence-text-inverse)] shadow-[var(--cadence-shadow-sm)]'
                     : 'border border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-hover)]'
                 }`}
               >

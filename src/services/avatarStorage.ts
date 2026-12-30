@@ -1,5 +1,6 @@
+import { apiRequest } from '@/lib/apiClient';
 import { getSupabaseClient } from '@/lib/supabase';
-import { isSupabaseConfigured } from '@/lib/env';
+import { isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { validateAvatarFile } from '@/lib/authValidation';
 
 export const AVATAR_BUCKET_ID = 'avatars';
@@ -36,6 +37,15 @@ export async function uploadUserAvatar(
   const validationError = validateAvatarFile(file);
   if (validationError) {
     throw new Error(validationError);
+  }
+
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ avatarUrl: string }>('/api/uploads/avatar', {
+      method: 'POST',
+      headers: { 'Content-Type': file.type },
+      body: file,
+    });
+    return { avatarUrl: res.avatarUrl, storageMode: 'supabase' };
   }
 
   const supabase = getSupabaseClient();

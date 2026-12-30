@@ -1,5 +1,6 @@
+import { apiRequest, getAccessToken } from '@/lib/apiClient';
 import { getSupabaseClient } from '@/lib/supabase';
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { isLivingRoomThemeId } from '@/lib/livingRoomThemes';
 import { SAMPLE_PARTICIPANTS, SAMPLE_ROOMS, SAMPLE_TRACKS } from '@/data/mockUiData';
 import { isUuidString, mapSupabaseTrackRecord } from '@/services/roomSyncService';
@@ -155,6 +156,16 @@ export async function getCurrentRoomAuthStatus(): Promise<{
   userId: string | null;
   authState: 'authenticated' | 'signed_out' | 'unconfigured';
 }> {
+  if (isBackendConfigured) {
+    if (!getAccessToken()) return { userId: null, authState: 'signed_out' };
+    try {
+      const res = await apiRequest<{ user: { id: string } }>('/api/auth/me');
+      return { userId: res.user.id, authState: 'authenticated' };
+    } catch {
+      return { userId: null, authState: 'signed_out' };
+    }
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase || !isSupabaseConfigured) {
     return { userId: null, authState: 'unconfigured' };
@@ -171,6 +182,12 @@ export async function getCurrentRoomAuthStatus(): Promise<{
 }
 
 export async function fetchActivePublicRooms(): Promise<RoomsListResult> {
+  if (isBackendConfigured) {
+    const { authState } = await getCurrentRoomAuthStatus();
+    const res = await apiRequest<{ rooms: RoomSummary[] }>('/api/rooms/public', { auth: false });
+    return { rooms: res.rooms, source: 'supabase', authState };
+  }
+
   const { userId, authState } = await getCurrentRoomAuthStatus();
   const supabase = getSupabaseClient();
 
@@ -322,6 +339,27 @@ export async function createListeningRoom(input: CreateRoomInput): Promise<RoomS
 
   const validTheme = isLivingRoomThemeId(input.themeId) ? input.themeId : 'late-night';
 
+  if (isBackendConfigured) {
+    const created = await apiRequest<{ room: RoomSummary }>('/api/rooms', {
+      method: 'POST',
+      body: {
+        name,
+        description,
+        artworkUrl,
+        isPublic: input.isPublic,
+        maxMembers: input.maxMembers,
+        themeId: validTheme,
+      },
+    });
+    if (input.initialTrackId) {
+      await apiRequest(`/api/rooms/${encodeURIComponent(created.room.id)}/playback`, {
+        method: 'POST',
+        body: { trackId: input.initialTrackId, playbackStatus: 'paused', playbackPosition: 0 },
+      }).catch(() => {});
+    }
+    return created.room;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     const token = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, 'X');
@@ -442,6 +480,14 @@ export async function joinRoomByIdOrLink(rawInput: string): Promise<string> {
     throw new Error('Please enter a Room ID, invitation code, or invitation link.');
   }
 
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ room: RoomSummary }>('/api/rooms/join', {
+      method: 'POST',
+      body: { identifier: parsed.value },
+    });
+    return res.room.id;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     if (parsed.kind === 'room_id') {
@@ -483,6 +529,14 @@ export async function joinRoomByInviteCode(inviteCode: string): Promise<string> 
   const code = inviteCode.trim().toUpperCase();
   if (!code) throw new Error('Please enter an invitation code.');
 
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ room: RoomSummary }>('/api/rooms/join', {
+      method: 'POST',
+      body: { identifier: code },
+    });
+    return res.room.id;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     const customMatch = readStoredDemoRooms().find(
@@ -517,6 +571,14 @@ export async function joinPublicRoom(roomId: string): Promise<string> {
     return roomId;
   }
 
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ room: RoomSummary }>('/api/rooms/join', {
+      method: 'POST',
+      body: { identifier: roomId },
+    });
+    return res.room.id;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase backend is not configured yet.');
@@ -537,6 +599,10 @@ export async function joinPublicRoom(roomId: string): Promise<string> {
 
 export async function leaveRoom(roomId: string): Promise<void> {
   if (roomId.startsWith('demo-')) return;
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/leave`, { method: 'POST' });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) return;
 
@@ -551,6 +617,20 @@ export async function updateRoomSettings(
   if (!isValidOptionalArtworkUrl(input.artworkUrl)) {
     throw new Error('Artwork URL must start with https://, http://, or /.');
   }
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/settings`, {
+      method: 'PATCH',
+      body: {
+        name: input.name.trim(),
+        description: input.description.trim(),
+        isPublic: input.isPublic,
+        maxMembers: input.maxMembers,
+        artworkUrl: input.artworkUrl?.trim() || null,
+      },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     if (roomId.startsWith('demo-')) {
@@ -587,6 +667,13 @@ export async function updateRoomSettings(
 }
 
 export async function removeRoomMember(roomId: string, targetUserId: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(
+      `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetUserId)}`,
+      { method: 'DELETE' }
+    );
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase backend is not configured.');
 
@@ -598,6 +685,13 @@ export async function removeRoomMember(roomId: string, targetUserId: string): Pr
 }
 
 export async function transferRoomHost(roomId: string, newHostId: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/promote`, {
+      method: 'POST',
+      body: { newHostId },
+    });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase backend is not configured.');
 
@@ -615,6 +709,14 @@ export async function updateRoomThemeRpc(
   if (!isLivingRoomThemeId(themeId)) {
     throw new Error('Unsupported Living Room theme.');
   }
+  if (isBackendConfigured && !roomId.startsWith('demo-')) {
+    const res = await apiRequest<{ themeId: LivingRoomThemeId }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/theme`,
+      { method: 'PATCH', body: { themeId } }
+    );
+    return res.themeId;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase || roomId.startsWith('demo-')) {
     const existing = readStoredDemoRooms();
@@ -633,6 +735,11 @@ export async function updateRoomThemeRpc(
 }
 
 export async function closeRoom(roomId: string): Promise<void> {
+  if (isBackendConfigured && !roomId.startsWith('demo-')) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/close`, { method: 'POST' });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase || roomId.startsWith('demo-')) {
     const existing = readStoredDemoRooms();
@@ -647,6 +754,13 @@ export async function closeRoom(roomId: string): Promise<void> {
 }
 
 export async function addTrackToRoomQueue(roomId: string, trackId: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/queue`, {
+      method: 'POST',
+      body: { action: 'add', trackId },
+    });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase backend is not configured.');
 
@@ -663,6 +777,13 @@ export async function removeTrackFromRoomQueue(
   roomId: string,
   queueItemId: string
 ): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/queue`, {
+      method: 'POST',
+      body: { action: 'remove', queueItemId },
+    });
+    return;
+  }
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase backend is not configured.');
 
@@ -737,6 +858,48 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
     };
   }
 
+  if (isBackendConfigured) {
+    const [meRes, detail] = await Promise.all([
+      apiRequest<{ user: { id: string } }>('/api/auth/me').catch(() => null),
+      apiRequest<{
+        room: RoomSummary;
+        state: {
+          roomId: string;
+          currentTrackId: string | null;
+          playbackStatus: PlaybackStatus;
+          playbackPosition: number;
+          serverTimestamp: string;
+          updatedBy: string | null;
+          version: number;
+          track: import('@/types').PlayerTrack | null;
+        };
+        members: RoomMemberDetail[];
+        queue: RoomQueueItem[];
+        currentUserRole: RoomRole | null;
+        isMember: boolean;
+      }>(`/api/rooms/${encodeURIComponent(roomId)}`),
+    ]);
+    return {
+      room: detail.room,
+      state: {
+        roomId: detail.state.roomId,
+        currentTrackId: detail.state.currentTrackId,
+        status: detail.state.playbackStatus,
+        positionSeconds: detail.state.playbackPosition,
+        serverTimestamp: detail.state.serverTimestamp,
+        hostId: detail.room.hostId,
+        updatedBy: detail.state.updatedBy,
+        version: detail.state.version,
+      },
+      members: detail.members,
+      queue: detail.queue,
+      currentUserId: meRes?.user.id ?? null,
+      currentUserRole: detail.currentUserRole,
+      isMember: detail.isMember,
+      source: 'supabase',
+    };
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase backend is not configured. Cannot load private or live room.');
@@ -793,7 +956,10 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
   }
 
   const memberRows = membersRes.data ?? [];
-  const queueAdderIds = (queueRows ?? [])
+  const safeQueueRows = (Array.isArray(queueRows) ? queueRows : []).filter(
+    (r): r is Record<string, unknown> => Boolean(r) && typeof r === 'object'
+  );
+  const queueAdderIds = safeQueueRows
     .map((r) => (r.added_by ? String(r.added_by) : null))
     .filter((v): v is string => Boolean(v));
   const memberUserIds = Array.from(
@@ -838,23 +1004,29 @@ export async function fetchRoomDetail(roomId: string): Promise<RoomDetailData> {
     };
   });
 
-  const queue: RoomQueueItem[] = (queueRows ?? []).map((rec, idx) => {
-    const t = (rec.tracks as Record<string, unknown> | null) ?? {};
+  const queue: RoomQueueItem[] = safeQueueRows.flatMap((rec, idx) => {
+    if (!rec.track_id) return [];
+    const t =
+      rec.tracks && typeof rec.tracks === 'object'
+        ? (rec.tracks as Record<string, unknown>)
+        : {};
     const pair = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
     const mappedTrack = mapSupabaseTrackRecord(t, String(rec.track_id), pair);
     const addedById = rec.added_by ? String(rec.added_by) : null;
     const adderProf = addedById ? profileMap.get(addedById) : undefined;
-    return {
-      id: String(rec.id),
-      roomId: String(rec.room_id),
-      trackId: String(rec.track_id),
-      track: mappedTrack,
-      position: Number(rec.position ?? idx),
-      status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
-      addedBy: addedById,
-      addedByName: adderProf?.displayName,
-      addedByUsername: adderProf?.username,
-    };
+    return [
+      {
+        id: String(rec.id ?? `queue-${idx}`),
+        roomId: String(rec.room_id ?? roomId),
+        trackId: String(rec.track_id),
+        track: mappedTrack,
+        position: Number(rec.position ?? idx),
+        status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
+        addedBy: addedById,
+        addedByName: adderProf?.displayName,
+        addedByUsername: adderProf?.username,
+      },
+    ];
   });
 
   const myMember = members.find((m) => m.userId === currentUserId);

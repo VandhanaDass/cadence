@@ -126,7 +126,7 @@ describe('Auth & Onboarding UI Flows', () => {
     const savedRaw = window.localStorage.getItem('cadence.demo.account.v1');
     expect(savedRaw).toBeTruthy();
     const saved = JSON.parse(savedRaw!);
-    expect(saved.profile.username).toBe('maya.sound');
+    expect(saved.profile.username).toBe('mayasound');
     expect(saved.profile.favoriteGenres).toEqual(['Lo-fi', 'Tamil']);
     expect(saved.profile.onboardingCompleted).toBe(true);
     expect(saved.settings.allowFriendRequests).toBe(false);

@@ -10,16 +10,14 @@ import {
   Music2,
   Play,
   Radio,
-  Sparkles,
   Tv,
   Waves,
 } from 'lucide-react';
 import { AnimatedMusicBackdrop } from '@/components/common/AnimatedMusicBackdrop';
 import { Badge } from '@/components/common/Badge';
 import { LinkButton } from '@/components/common/Button';
-import { MusicIllustration } from '@/components/common/MusicIllustration';
 import { TAMIL_DISCOVERY_CATEGORIES } from '@/components/media/TamilMusicDiscoverySection';
-import { PageTransition, Tilt3DCard } from '@/components/motion/MotionPrimitives';
+import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { useOptionalAuth } from '@/context/AuthContext';
 import { useOptionalPlayer } from '@/context/PlayerContext';
 import {
@@ -90,17 +88,9 @@ export function LandingPage() {
         <section className="mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 sm:pt-16 lg:px-8 lg:pb-24 lg:pt-20">
           <div className="grid items-center gap-12 lg:grid-cols-12">
             <div className="lg:col-span-6">
-              <div className="mb-5 flex items-center gap-3">
-                <Badge variant="violet">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Social Listening &amp; Watch Parties
-                </Badge>
-                <MusicIllustration variant="discover" className="hidden h-11 w-11 sm:block" />
-              </div>
-
               <h1 className="font-display text-4xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-5xl lg:text-6xl lg:leading-[1.08]">
                 Hear every beat in{' '}
-                <span className="bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 bg-clip-text text-transparent">
+                <span className="text-[var(--cadence-accent-primary)]">
                   real-time sync
                 </span>
                 .
@@ -125,30 +115,14 @@ export function LandingPage() {
                   to="/discover"
                   className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[var(--cadence-text-secondary)] transition-colors hover:text-[var(--cadence-text)]"
                 >
-                  <Compass className="h-4 w-4 text-pink-500" />
+                  <Compass className="h-4 w-4 text-[var(--cadence-accent-primary)]" />
                   Explore App Shell
                 </Link>
               </div>
-
-              <div className="mt-10 grid grid-cols-3 gap-4 border-t border-[var(--cadence-divider)] pt-6 sm:max-w-lg">
-                <div>
-                  <p className="font-display text-xl font-bold text-[var(--cadence-text)] sm:text-2xl">Host Sync</p>
-                  <p className="mt-0.5 text-xs text-[var(--cadence-text-muted)]">Versioned room state</p>
-                </div>
-                <div>
-                  <p className="font-display text-xl font-bold text-[var(--cadence-text)] sm:text-2xl">Live Chat</p>
-                  <p className="mt-0.5 text-xs text-[var(--cadence-text-muted)]">Broadcast &amp; presence</p>
-                </div>
-                <div>
-                  <p className="font-display text-xl font-bold text-[var(--cadence-text)] sm:text-2xl">Watch Mode</p>
-                  <p className="mt-0.5 text-xs text-[var(--cadence-text-muted)]">YouTube IFrame API</p>
-                </div>
-              </div>
             </div>
 
-            {/* Interactive Real Tamil Discovery & Architecture Preview */}
+            {/* Interactive Real Tamil Discovery Preview */}
             <div className="lg:col-span-6">
-              <Tilt3DCard maxTiltDeg={4}>
                 <div className="glass-panel relative rounded-3xl p-5 shadow-[var(--cadence-shadow-elevated)] sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cadence-divider)] pb-4">
                     <div className="flex items-center gap-3">
@@ -300,7 +274,6 @@ export function LandingPage() {
                     </Link>
                   </div>
                 </div>
-              </Tilt3DCard>
             </div>
           </div>
         </section>
@@ -309,8 +282,7 @@ export function LandingPage() {
       {/* FEATURES SECTION */}
       <section id="features" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <Badge variant="cyan">Architecture &amp; Experience</Badge>
-          <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
+          <h2 className="font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
             Built for synchronized social playback
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-[var(--cadence-text-secondary)] sm:text-base">
@@ -323,22 +295,17 @@ export function LandingPage() {
           {PLATFORM_PILLARS.map((pillar, index) => {
             const Icon = PILLAR_ICONS[index];
             return (
-              <Tilt3DCard key={pillar.title} maxTiltDeg={5}>
-                <article className="glass-card group h-full rounded-3xl p-6 transition-all duration-300 hover:border-pink-400/45 hover:shadow-[var(--cadence-shadow-glow)]">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--cadence-border)] bg-gradient-to-br from-pink-500/20 to-purple-500/15 text-pink-500 transition-transform duration-300 group-hover:scale-105">
+                <article key={pillar.title} className="glass-card group flex h-full flex-col rounded-3xl p-6 transition-colors duration-200 hover:border-pink-400/45 hover:shadow-[var(--cadence-shadow-card)]">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-accent-primary)]">
                     <Icon className="h-5 w-5" />
                   </div>
-                  <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-pink-500">
-                    {pillar.tag}
-                  </p>
-                  <h3 className="mt-1.5 font-display text-lg font-bold text-[var(--cadence-text)]">
+                  <h3 className="mt-4 text-lg font-semibold text-[var(--cadence-text)]">
                     {pillar.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-[var(--cadence-text-muted)]">
                     {pillar.description}
                   </p>
                 </article>
-              </Tilt3DCard>
             );
           })}
         </div>
@@ -348,8 +315,7 @@ export function LandingPage() {
       <section id="rooms-preview" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
-            <Badge variant="violet">Listening Rooms</Badge>
-            <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)]">
+            <h2 className="font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)]">
               Start a room for friends or browse live public sessions
             </h2>
           </div>
@@ -362,8 +328,8 @@ export function LandingPage() {
           {ROOM_TEMPLATE_PREVIEWS.map((tpl) => {
             const isSelected = tpl.id === selectedTemplateId;
             return (
-              <Tilt3DCard key={tpl.id} maxTiltDeg={5}>
                 <div
+                  key={tpl.id}
                   onClick={() => setSelectedTemplateId(tpl.id)}
                   role="button"
                   tabIndex={0}
@@ -385,7 +351,7 @@ export function LandingPage() {
                       <span className="text-[11px] font-medium text-pink-500">Room Mode</span>
                     </div>
 
-                    <h3 className="mt-4 font-display text-lg font-bold text-[var(--cadence-text)]">
+                    <h3 className="mt-4 text-lg font-semibold text-[var(--cadence-text)]">
                       {tpl.name}
                     </h3>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--cadence-text-muted)]">
@@ -422,7 +388,6 @@ export function LandingPage() {
                     </Link>
                   </div>
                 </div>
-              </Tilt3DCard>
             );
           })}
         </div>
@@ -431,14 +396,9 @@ export function LandingPage() {
       {/* WATCH TOGETHER SPOTLIGHT */}
       <section id="watch-together" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="glass-panel relative overflow-hidden rounded-3xl p-7 sm:p-10 lg:p-12">
-          <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-pink-500/15 blur-3xl" />
           <div className="grid items-center gap-8 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <Badge variant="cyan">
-                <Tv className="h-3.5 w-3.5" />
-                Watch Together
-              </Badge>
-              <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
+              <h2 className="font-display text-3xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-4xl">
                 Dedicated YouTube Watch Parties
               </h2>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[var(--cadence-text-secondary)] sm:text-base">
@@ -462,7 +422,6 @@ export function LandingPage() {
             </div>
 
             <div className="lg:col-span-5">
-              <Tilt3DCard maxTiltDeg={4}>
                 <div className="rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface)] p-5 shadow-[var(--cadence-shadow-card)]">
                   <div className="flex aspect-video items-center justify-center rounded-xl border border-pink-300/35 bg-gradient-to-br from-pink-500/15 via-purple-500/10 to-rose-400/15">
                     <div className="text-center">
@@ -478,7 +437,6 @@ export function LandingPage() {
                     </div>
                   </div>
                 </div>
-              </Tilt3DCard>
             </div>
           </div>
         </div>

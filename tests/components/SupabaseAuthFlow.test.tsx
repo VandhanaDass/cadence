@@ -72,6 +72,7 @@ vi.mock('@/lib/env', async () => {
   return {
     ...actual,
     isSupabaseConfigured: true,
+    isBackendConfigured: false,
     isProductionMissingSupabase: false,
     supabaseConfigError: null,
   };
@@ -147,6 +148,7 @@ function renderHarness(initialEntry: string) {
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/home" element={<ProtectedProbe />} />
+                <Route path="/dashboard" element={<ProtectedProbe />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/onboarding" element={<h1>Onboarding Ready</h1>} />
               </Routes>
@@ -291,6 +293,17 @@ describe('Mocked Supabase Authentication Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
 
     await waitFor(() => expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'NewCadence123' }));
+  });
+
+  it('does not accept backend-style reset tokens while signed out in Supabase mode', async () => {
+    window.history.replaceState(null, '', '/reset-password?token=example-token-1234567890');
+    renderHarness('/reset-password?token=example-token-1234567890');
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/valid Supabase password recovery link/i)
+    );
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update Password' })).not.toBeInTheDocument();
   });
 
   it('upserts authenticated user profile and settings truthfully on SettingsPage', async () => {

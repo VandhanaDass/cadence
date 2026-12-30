@@ -298,7 +298,7 @@ export function OnboardingPage() {
                 value={username}
                 onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                 leftIcon={<AtSign className="h-4 w-4" />}
-                hint="3–32 lowercase characters (a-z, 0-9, ., _, -)"
+                hint="3-24 lowercase characters (a-z, 0-9, _)"
                 required
               />
             </div>

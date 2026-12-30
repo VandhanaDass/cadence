@@ -85,6 +85,7 @@ export function evaluateSupabaseEnv(input: SupabaseEnvInput): SupabaseEnvEvaluat
 }
 
 export const env = {
+  apiUrl: normalizeSupabaseUrl(import.meta.env.VITE_API_URL || ''),
   supabaseUrl: normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL || ''),
   supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() || '',
   appName: import.meta.env.VITE_APP_NAME?.trim() || 'Cadence',
@@ -92,6 +93,8 @@ export const env = {
   youtubeSearchProxyUrl: import.meta.env.VITE_YOUTUBE_SEARCH_PROXY_URL?.trim() || '',
   allowDemoFlag: import.meta.env.VITE_ALLOW_DEMO_MODE?.trim() || '',
 };
+
+export const isBackendConfigured = Boolean(env.apiUrl && !env.apiUrl.includes('your-api-url'));
 
 const envEval = evaluateSupabaseEnv({
   supabaseUrl: env.supabaseUrl,
@@ -101,10 +104,12 @@ const envEval = evaluateSupabaseEnv({
   allowDemoFlag: env.allowDemoFlag,
 });
 
-export const isSupabaseConfigured = envEval.isSupabaseConfigured;
-export const allowDemoMode = envEval.allowDemoMode;
-export const isProductionMissingSupabase = envEval.isProductionMissingSupabase;
-export const supabaseConfigError = envEval.configError;
+export const isSupabaseConfigured = isBackendConfigured || envEval.isSupabaseConfigured;
+export const allowDemoMode = isBackendConfigured ? false : envEval.allowDemoMode;
+export const isProductionMissingSupabase = isBackendConfigured
+  ? false
+  : envEval.isProductionMissingSupabase;
+export const supabaseConfigError = isBackendConfigured ? null : envEval.configError;
 
 /**
  * Resolves the server-side proxy URL for YouTube Data API v3 search.
@@ -112,8 +117,10 @@ export const supabaseConfigError = envEval.configError;
  */
 export const youtubeSearchEndpoint = env.youtubeSearchProxyUrl
   ? env.youtubeSearchProxyUrl
-  : isSupabaseConfigured
-    ? `${env.supabaseUrl.replace(/\/$/, '')}/functions/v1/youtube-search`
-    : '';
+  : isBackendConfigured
+    ? `${env.apiUrl.replace(/\/$/, '')}/api/youtube/search`
+    : envEval.isSupabaseConfigured
+      ? `${env.supabaseUrl.replace(/\/$/, '')}/functions/v1/youtube-search`
+      : '';
 
 export const hasYouTubeSearchProxy = Boolean(youtubeSearchEndpoint);

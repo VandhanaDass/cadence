@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, CheckCircle2, ImagePlus, Palette, Shield, UserCheck } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, ImagePlus, Palette, Shield, Trash2, UserCheck } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/context/ThemeContext';
+import { normalizeUsername, validateUsername } from '@/lib/authValidation';
+import { isBackendConfigured } from '@/lib/env';
 import { uploadUserAvatar } from '@/services/avatarStorage';
 
 interface ToggleRowProps {
@@ -23,6 +26,7 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
       <button
         type="button"
         role="switch"
+        aria-label={label}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
@@ -42,6 +46,7 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
 export function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { authStatus, isDemoMode, profile, settings, updateProfile, updateSettings } = useAuth();
+  const { themeMode, setThemeMode } = useTheme();
 
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [username, setUsername] = useState(profile.username);
@@ -50,6 +55,8 @@ export function SettingsPage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [privateRoomsDefault, setPrivateRoomsDefault] = useState(settings.privateRoomsDefault);
   const [showListeningActivity, setShowListeningActivity] = useState(settings.showListeningActivity);
+  const [allowFriendRequests, setAllowFriendRequests] = useState(settings.allowFriendRequests);
+  const [allowRoomInvites, setAllowRoomInvites] = useState(settings.allowRoomInvites);
   const [joinNotifications, setJoinNotifications] = useState(settings.joinNotifications);
   const [reactionSounds, setReactionSounds] = useState(settings.reactionSounds);
   const [accentPreset, setAccentPreset] = useState<'violet-sky' | 'indigo-cyan' | 'midnight-plum'>(
@@ -76,6 +83,8 @@ export function SettingsPage() {
   useEffect(() => {
     setPrivateRoomsDefault(settings.privateRoomsDefault);
     setShowListeningActivity(settings.showListeningActivity);
+    setAllowFriendRequests(settings.allowFriendRequests);
+    setAllowRoomInvites(settings.allowRoomInvites);
     setJoinNotifications(settings.joinNotifications);
     setReactionSounds(settings.reactionSounds);
     setAccentPreset(settings.themeAccent);
@@ -90,16 +99,24 @@ export function SettingsPage() {
     try {
       const result = await uploadUserAvatar(profile.id, file);
       setAvatarUrl(result.avatarUrl);
-      await updateProfile({ displayName, username, bio, avatarUrl: result.avatarUrl });
+      await updateProfile({
+        displayName: displayName.trim() || profile.displayName,
+        username: normalizeUsername(username || profile.username),
+        bio: bio.trim(),
+        avatarUrl: result.avatarUrl,
+      });
       setSavedNotice(
         result.storageMode === 'supabase'
-          ? 'Profile avatar uploaded to Supabase Storage.'
-          : 'Avatar preview updated locally in Demo Mode (not synced to Supabase).'
+          ? isBackendConfigured
+            ? 'Profile avatar uploaded and saved to your account.'
+            : 'Profile avatar uploaded to Supabase Storage.'
+          : 'Avatar preview updated locally in Demo Mode (not synced to cloud).'
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to upload avatar image.');
     } finally {
       setUploadingAvatar(false);
+      e.target.value = '';
     }
   }
 
@@ -107,19 +124,53 @@ export function SettingsPage() {
     e.preventDefault();
     setSavedNotice(null);
     setErrorMsg(null);
+
+    const trimmedName = displayName.trim();
+    if (!trimmedName) {
+      setErrorMsg('Display name is required.');
+      return;
+    }
+    if (trimmedName.length > 80) {
+      setErrorMsg('Display name must be 80 characters or fewer.');
+      return;
+    }
+
+    const normalizedUsername = normalizeUsername(username);
+    const usernameError = validateUsername(normalizedUsername);
+    if (usernameError) {
+      setErrorMsg(usernameError);
+      return;
+    }
+
+    const trimmedBio = bio.trim();
+    if (trimmedBio.length > 300) {
+      setErrorMsg('Bio must be 300 characters or fewer.');
+      return;
+    }
+
     setSaving(true);
     try {
-      await updateProfile({ displayName, username, bio, avatarUrl });
+      await updateProfile({
+        displayName: trimmedName,
+        username: normalizedUsername,
+        bio: trimmedBio,
+        avatarUrl,
+      });
       await updateSettings({
         privateRoomsDefault,
         showListeningActivity,
+        allowFriendRequests,
+        allowRoomInvites,
         joinNotifications,
         reactionSounds,
         themeAccent: accentPreset,
+        themeMode,
       });
       setSavedNotice(
         authStatus === 'authenticated'
-          ? 'Account profile and preferences saved to Supabase.'
+          ? isBackendConfigured
+            ? 'Account profile and preferences saved.'
+            : 'Account profile and preferences saved to Supabase.'
           : 'Saved locally in Demo Mode (not synced to Supabase).'
       );
     } catch (err) {
@@ -193,16 +244,33 @@ export function SettingsPage() {
             className="hidden"
             aria-label="Upload profile avatar"
           />
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            loading={uploadingAvatar}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImagePlus className="h-4 w-4" aria-hidden="true" />
-            {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={uploadingAvatar}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+              {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
+            </Button>
+            {avatarUrl && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={uploadingAvatar || saving}
+                onClick={() => {
+                  setAvatarUrl(null);
+                  setSavedNotice(null);
+                }}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove Avatar
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -268,6 +336,18 @@ export function SettingsPage() {
           checked={showListeningActivity}
           onChange={setShowListeningActivity}
         />
+        <ToggleRow
+          label="Allow friend requests"
+          description="Let other listeners send you friend requests from shared rooms."
+          checked={allowFriendRequests}
+          onChange={setAllowFriendRequests}
+        />
+        <ToggleRow
+          label="Allow room invites"
+          description="Let friends invite you directly to listening rooms and watch parties."
+          checked={allowRoomInvites}
+          onChange={setAllowRoomInvites}
+        />
       </section>
 
       {/* Notifications */}
@@ -295,7 +375,24 @@ export function SettingsPage() {
       <section className="glass-panel rounded-3xl p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-[var(--cadence-divider)] pb-3">
           <Palette className="h-4 w-4 text-pink-500" />
-          <h2 className="font-display text-base font-bold text-[var(--cadence-text)]">Theme Accent</h2>
+          <h2 className="font-display text-base font-bold text-[var(--cadence-text)]">Appearance &amp; Theme</h2>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {(['light', 'dark', 'system'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setThemeMode(mode)}
+              className={`rounded-xl border px-3 py-2.5 text-xs font-semibold capitalize transition cursor-pointer ${
+                themeMode === mode
+                  ? 'border-[var(--cadence-accent-primary)] bg-[var(--cadence-accent-soft)] text-[var(--cadence-text)]'
+                  : 'border-[var(--cadence-border)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-hover)]'
+              }`}
+            >
+              {mode} mode
+            </button>
+          ))}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">

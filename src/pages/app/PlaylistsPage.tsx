@@ -252,6 +252,29 @@ export function PlaylistsPage() {
                 />
               </label>
             </div>
+
+            {coverUrl && (
+              <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-[var(--cadence-border)] bg-[var(--cadence-surface-muted)] p-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={coverUrl}
+                    alt="Playlist cover preview"
+                    className="h-12 w-12 shrink-0 rounded-xl object-cover border border-[var(--cadence-border)]"
+                  />
+                  <p className="truncate text-xs text-[var(--cadence-text-secondary)]">
+                    Cover image ready
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCoverUrl('')}
+                >
+                  Remove
+                </Button>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2">

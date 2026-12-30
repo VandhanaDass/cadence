@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
+import { getAccessToken } from '@/lib/apiClient';
 import { useAuth } from '@/context/AuthContext';
 import { DEMO_NOTIF_KEY } from '@/hooks/useRoomSocial';
+import { isBackendConfigured } from '@/lib/env';
+import { getSocketClient } from '@/lib/socketClient';
 import { getSupabaseClient } from '@/lib/supabase';
 import {
   fetchNotifications,
@@ -36,6 +39,16 @@ export function NotificationBell() {
   const [items, setItems] = useState<AppNotification[]>([]);
 
   const loadItems = useCallback(async () => {
+    if (isBackendConfigured) {
+      if (authUserId && getAccessToken()) {
+        const rows = await fetchNotifications();
+        setItems(rows);
+      } else {
+        setItems([]);
+      }
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (supabase) {
       if (authUserId) {
@@ -57,6 +70,25 @@ export function NotificationBell() {
     };
     window.addEventListener('cadence:notifications-updated', onLocalEvent);
     window.addEventListener('storage', onLocalEvent);
+
+    if (isBackendConfigured) {
+      const socket = authStatus === 'authenticated' ? getSocketClient() : null;
+      if (!socket) {
+        return () => {
+          window.removeEventListener('cadence:notifications-updated', onLocalEvent);
+          window.removeEventListener('storage', onLocalEvent);
+        };
+      }
+      const onNewNotif = () => {
+        void loadItems();
+      };
+      socket.on('notification:new', onNewNotif);
+      return () => {
+        window.removeEventListener('cadence:notifications-updated', onLocalEvent);
+        window.removeEventListener('storage', onLocalEvent);
+        socket.off('notification:new', onNewNotif);
+      };
+    }
 
     const supabase = getSupabaseClient();
     if (!supabase || !authUserId || authStatus !== 'authenticated') {
@@ -94,8 +126,7 @@ export function NotificationBell() {
   async function handleMarkAllRead() {
     const next = items.map((n) => ({ ...n, isRead: true }));
     setItems(next);
-    const supabase = getSupabaseClient();
-    if (supabase) {
+    if (isBackendConfigured || getSupabaseClient()) {
       await markAllNotificationsReadRpc();
     } else {
       writeDemoNotifs(next);
@@ -105,8 +136,7 @@ export function NotificationBell() {
   async function handleMarkOne(id: string) {
     const next = items.map((n) => (n.id === id ? { ...n, isRead: true } : n));
     setItems(next);
-    const supabase = getSupabaseClient();
-    if (supabase) {
+    if (isBackendConfigured || getSupabaseClient()) {
       await markNotificationReadRpc(id);
     } else {
       writeDemoNotifs(next);

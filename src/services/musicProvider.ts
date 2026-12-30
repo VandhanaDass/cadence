@@ -1,5 +1,6 @@
+import { apiRequest } from '@/lib/apiClient';
 import { SAMPLE_PLAYLISTS, SAMPLE_TRACKS } from '@/data/mockUiData';
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import type { PlayerTrack } from '@/types';
 import type { PlaylistCardModel } from '@/components/ui/PlaylistCard';
@@ -330,7 +331,76 @@ export const supabaseMusicProvider: MusicMetadataProvider = {
   },
 };
 
+export const backendMusicProvider: MusicMetadataProvider = {
+  id: 'mongodb-catalogue',
+  label: 'MongoDB Music Catalogue',
+  isDemo: false,
+  async loadCatalogue(): Promise<DiscoveryCatalogueData> {
+    try {
+      const [tracksRes, playlistsRes] = await Promise.all([
+        apiRequest<{ tracks: Array<PlayerTrack & { provider?: string }> }>('/api/tracks', {
+          auth: false,
+        }),
+        apiRequest<{
+          playlists: Array<{
+            id: string;
+            name: string;
+            description: string;
+            coverUrl: string | null;
+            isPublic: boolean;
+            trackIds: string[];
+            gradientFrom: string;
+            gradientTo: string;
+            creatorName: string;
+          }>;
+        }>('/api/playlists').catch(() => ({ playlists: [] })),
+      ]);
+
+      const tracks = (tracksRes.tracks ?? [])
+        .filter((t) => t.provider !== 'youtube' && !t.youtubeVideoId)
+        .map((t) => ({
+          ...t,
+          duration: t.duration || formatSeconds(t.durationSeconds ?? 0),
+          sourceNote: t.sourceNote || 'MongoDB Catalogue',
+        }));
+
+      const artists = deriveArtistsFromTracks(tracks, false);
+      const genres = deriveGenresFromTracks(tracks, false);
+      const playlists: PlaylistCardModel[] = (playlistsRes.playlists ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        trackCount: p.trackIds.length,
+        isPublic: p.isPublic,
+        coverUrl: p.coverUrl,
+        gradientFrom: p.gradientFrom,
+        gradientTo: p.gradientTo,
+        creatorName: p.creatorName,
+        subtitleRight: 'MongoDB',
+      }));
+
+      return {
+        tracks,
+        trendingTracks: tracks.slice(0, 3),
+        newReleases: tracks.slice(0, 6),
+        artists,
+        playlists,
+        genres,
+        source: 'supabase',
+        providerLabel: 'MongoDB Music Catalogue',
+        hasRealTrendingMetrics: false,
+      };
+    } catch (err) {
+      if (!allowDemoMode || isSupabaseConfigured) {
+        throw err instanceof Error ? err : new Error('Failed to load MongoDB music catalogue.');
+      }
+      return demoMusicProvider.loadCatalogue();
+    }
+  },
+};
+
 export function getActiveMusicProvider(): MusicMetadataProvider {
+  if (isBackendConfigured) return backendMusicProvider;
   return isSupabaseConfigured ? supabaseMusicProvider : demoMusicProvider;
 }
 

@@ -239,7 +239,7 @@ export function SignUpPage() {
             }}
             placeholder="aarav_mehta"
             leftIcon={<AtSign className="h-4 w-4" />}
-            hint="3–32 lowercase chars (a-z, 0-9, ., _, -)"
+            hint="3-24 lowercase chars (a-z, 0-9, _)"
             error={fieldErrors.username}
             required
           />

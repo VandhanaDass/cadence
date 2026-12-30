@@ -13,6 +13,7 @@ import { ToastProvider } from './components/feedback/ToastProvider';
 import { MotionRoot } from './components/motion/MotionPrimitives';
 import { PublicLayout } from './layouts/PublicLayout';
 import { AppLayout } from './layouts/AppLayout';
+import { sanitizeRedirectPath } from './lib/authValidation';
 
 const LandingPage = lazy(() =>
   import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
@@ -92,7 +93,7 @@ function RouteLoader() {
  * non-local production deployments with an explicit configuration error.
  */
 export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { authStatus, isDemoMode, configError } = useAuth();
+  const { authStatus, isDemoMode, configError, signedOutExplicitly } = useAuth();
   const location = useLocation();
 
   if (authStatus === 'loading') {
@@ -100,9 +101,14 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   if (authStatus === 'signed_out') {
+    if (signedOutExplicitly) {
+      return <Navigate to="/login" replace />;
+    }
     return (
       <Navigate
-        to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}
+        to={`/login?redirect=${encodeURIComponent(
+          location.pathname + location.search + location.hash
+        )}`}
         replace
       />
     );
@@ -145,15 +151,23 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
  * Prevents signed-in users from revisiting login/signup/forgot-password pages,
  * routing new signups through /onboarding first if needed without redirect loops.
  */
-function GuestOnlyRoute({ children }: { children: ReactNode }) {
+export function GuestOnlyRoute({ children }: { children: ReactNode }) {
   const { authStatus, profile, passwordRecoveryPending } = useAuth();
+  const location = useLocation();
 
   if (authStatus === 'loading') {
     return <RouteLoader />;
   }
 
   if (authStatus === 'authenticated' && !passwordRecoveryPending) {
-    return <Navigate to={profile.onboardingCompleted ? '/dashboard' : '/onboarding'} replace />;
+    if (!profile.onboardingCompleted) {
+      return <Navigate to="/onboarding" replace />;
+    }
+    const target =
+      location.pathname === '/login'
+        ? sanitizeRedirectPath(new URLSearchParams(location.search).get('redirect'), '/dashboard')
+        : '/dashboard';
+    return <Navigate to={target} replace />;
   }
 
   return <>{children}</>;

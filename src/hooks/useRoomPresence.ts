@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { isBackendConfigured } from '@/lib/env';
+import { getSocketClient } from '@/lib/socketClient';
 import { getSupabaseClient } from '@/lib/supabase';
 
 interface PresencePayload {
@@ -33,6 +35,14 @@ export function useRoomPresence(
   useEffect(() => {
     listeningRef.current = isListening;
     trackTitleRef.current = trackTitle;
+    if (isBackendConfigured) {
+      const socket = getSocketClient();
+      if (socket && presenceConnected && roomId) {
+        socket.emit('presence:update', { roomId, isListening, trackTitle });
+      }
+      return;
+    }
+
     const ch = channelRef.current;
     if (ch && presenceConnected && currentUserId) {
       void ch.track({
@@ -42,9 +52,53 @@ export function useRoomPresence(
         track_title: trackTitle,
       });
     }
-  }, [isListening, trackTitle, presenceConnected, currentUserId]);
+  }, [isListening, trackTitle, presenceConnected, currentUserId, roomId]);
 
   useEffect(() => {
+    if (isBackendConfigured) {
+      const socket = getSocketClient();
+      if (!enabled || !socket || !roomId || !currentUserId || roomId.startsWith('demo-')) {
+        setPresenceConnected(false);
+        setOnlineUserIds(new Set());
+        setListeningUserIds(new Set());
+        return;
+      }
+
+      const onPresenceState = (payload: {
+        roomId?: string;
+        onlineUserIds?: string[];
+        listeningUserIds?: string[];
+      }) => {
+        if (payload.roomId && payload.roomId !== roomId) return;
+        setOnlineUserIds(new Set(payload.onlineUserIds ?? []));
+        setListeningUserIds(new Set(payload.listeningUserIds ?? []));
+      };
+
+      const joinRoomSocket = () => {
+        socket.emit('room:join', { roomId }, (ack?: { ok?: boolean }) => {
+          if (ack?.ok) {
+            setPresenceConnected(true);
+            socket.emit('presence:update', {
+              roomId,
+              isListening: listeningRef.current,
+              trackTitle: trackTitleRef.current,
+            });
+          }
+        });
+      };
+
+      socket.on('presence:state', onPresenceState);
+      socket.on('connect', joinRoomSocket);
+      if (socket.connected) joinRoomSocket();
+
+      return () => {
+        socket.off('presence:state', onPresenceState);
+        socket.off('connect', joinRoomSocket);
+        socket.emit('room:leave', { roomId });
+        setPresenceConnected(false);
+      };
+    }
+
     const supabase = getSupabaseClient();
     if (!enabled || !supabase || !roomId || !currentUserId || roomId.startsWith('demo-')) {
       setPresenceConnected(false);

@@ -18,10 +18,16 @@ export function SearchPage() {
   const { catalog, playTrack } = usePlayer();
   const { playlists } = useLibrary();
 
-  const [query, setQuery] = useState(searchParams.get('q') ?? '');
-  const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get('q') ?? '');
+  const urlQuery = searchParams.get('q') ?? '';
+  const [query, setQuery] = useState(urlQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
   const [ytLanguage, setYtLanguage] = useState<YouTubeLanguageFilter>('all');
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
+
+  useEffect(() => {
+    setQuery(urlQuery);
+    setDebouncedQuery(urlQuery);
+  }, [urlQuery]);
 
   useEffect(() => {
     let active = true;

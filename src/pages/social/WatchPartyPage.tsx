@@ -10,6 +10,7 @@ import {
   Link as LinkIcon,
   Loader2,
   Lock,
+  LogOut,
   Pause,
   Play,
   PlusCircle,
@@ -33,7 +34,12 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useRoomPresence } from '@/hooks/useRoomPresence';
 import { useRoomSocial } from '@/hooks/useRoomSocial';
 import { useWatchPartySync } from '@/hooks/useWatchPartySync';
-import { allowDemoMode, isProductionMissingSupabase, isSupabaseConfigured } from '@/lib/env';
+import {
+  allowDemoMode,
+  isBackendConfigured,
+  isProductionMissingSupabase,
+  isSupabaseConfigured,
+} from '@/lib/env';
 import { parseYouTubeUrl } from '@/lib/youtube';
 import { formatTime } from '@/services/tracksService';
 import {
@@ -42,6 +48,8 @@ import {
   fetchPublicWatchParties,
   fetchWatchPartyDetail,
   joinWatchPartyByCodeRpc,
+  leaveWatchPartyRpc,
+  resolveWatchPartyControlPermissions,
 } from '@/services/watchPartyService';
 import type { SyncConnectionStatus, WatchParty, WatchPartyDetailData } from '@/types';
 
@@ -95,6 +103,8 @@ function WatchSyncBadge({ status }: { status: SyncConnectionStatus }) {
 
 function WatchPartyHub() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialInviteCode = (searchParams.get('code') ?? '').trim().toUpperCase();
   const [publicParties, setPublicParties] = useState<WatchParty[]>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -107,9 +117,16 @@ function WatchPartyHub() {
   const [shortsNote, setShortsNote] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(initialInviteCode);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const [joiningPartyId, setJoiningPartyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialInviteCode) {
+      setJoinCode(initialInviteCode);
+    }
+  }, [initialInviteCode]);
 
   const loadParties = useCallback(async () => {
     setLoading(true);
@@ -176,6 +193,23 @@ function WatchPartyHub() {
       setJoinError(err instanceof Error ? err.message : 'Invalid Watch Party invite code.');
     } finally {
       setJoining(false);
+    }
+  }
+
+  async function handleJoinPublicParty(party: WatchParty) {
+    if (party.id.startsWith('demo-')) {
+      navigate(`/watch/${party.id}`);
+      return;
+    }
+    setJoinError(null);
+    setJoiningPartyId(party.id);
+    try {
+      const id = await joinWatchPartyByCodeRpc(party.inviteCode);
+      navigate(`/watch/${id}`);
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Unable to join Watch Party.');
+    } finally {
+      setJoiningPartyId(null);
     }
   }
 
@@ -353,10 +387,12 @@ function WatchPartyHub() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {publicParties.map((p) => (
-              <Link
+              <button
                 key={p.id}
-                to={`/watch/${p.id}`}
-                className="glass-card rounded-3xl p-4 space-y-3 transition hover:border-sky-400/40"
+                type="button"
+                disabled={joiningPartyId === p.id}
+                onClick={() => void handleJoinPublicParty(p)}
+                className="glass-card rounded-3xl p-4 space-y-3 text-left transition hover:border-sky-400/40 disabled:opacity-60 cursor-pointer"
               >
                 <img
                   src={`https://i.ytimg.com/vi/${p.youtubeVideoId}/hqdefault.jpg`}
@@ -365,9 +401,11 @@ function WatchPartyHub() {
                 />
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="truncate font-display text-base font-bold text-[var(--cadence-text)]">{p.title}</h3>
-                  <span className="font-mono text-xs text-[var(--cadence-accent-primary)]">{p.inviteCode}</span>
+                  <span className="font-mono text-xs text-[var(--cadence-accent-primary)]">
+                    {joiningPartyId === p.id ? 'Joining...' : p.inviteCode}
+                  </span>
                 </div>
-              </Link>
+              </button>
             ))}
           </div>
         )}
@@ -438,15 +476,25 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
 
   const demoRoleParam = searchParams.get('role');
   const isDemoMember = detail.source === 'sample' && demoRoleParam === 'member';
-  const canControl =
-    detail.source === 'sample'
-      ? !isDemoMember
-      : detail.currentUserRole === 'host' || detail.currentUserRole === 'moderator';
+  const runtimeMode =
+    detail.source === 'sample' ? 'sample' : isBackendConfigured ? 'backend' : 'supabase';
+  const { canControlPlayback, canEndParty } = resolveWatchPartyControlPermissions(
+    detail,
+    runtimeMode,
+    isDemoMember
+  );
+  const playbackRestrictionHint = canControlPlayback
+    ? null
+    : runtimeMode === 'backend'
+      ? 'Only Watch Party members can control playback.'
+      : 'Only the Watch Party host or moderator can control playback.';
 
   return (
     <WatchPartyRoomInner
       detail={detail}
-      canControl={canControl}
+      canControlPlayback={canControlPlayback}
+      canEndParty={canEndParty}
+      playbackRestrictionHint={playbackRestrictionHint}
       isDemoMember={isDemoMember}
       catalog={catalog}
       pausePlayback={pausePlayback}
@@ -458,7 +506,9 @@ function WatchPartyRoom({ partyId }: { partyId: string }) {
 
 function WatchPartyRoomInner({
   detail,
-  canControl,
+  canControlPlayback,
+  canEndParty,
+  playbackRestrictionHint,
   isDemoMember,
   catalog,
   pausePlayback,
@@ -466,7 +516,9 @@ function WatchPartyRoomInner({
   onExit,
 }: {
   detail: WatchPartyDetailData;
-  canControl: boolean;
+  canControlPlayback: boolean;
+  canEndParty: boolean;
+  playbackRestrictionHint: string | null;
   isDemoMember: boolean;
   catalog: ReturnType<typeof usePlayer>['catalog'];
   pausePlayback: () => void;
@@ -480,6 +532,9 @@ function WatchPartyRoomInner({
   const [urlError, setUrlError] = useState<string | null>(null);
   const [shortsWarning, setShortsWarning] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [leavingParty, setLeavingParty] = useState(false);
+  const [endingParty, setEndingParty] = useState(false);
+  const [joiningSelf, setJoiningSelf] = useState(false);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const seekTimerRef = useRef<number | null>(null);
 
@@ -530,7 +585,7 @@ function WatchPartyRoomInner({
   } = useWatchPartySync({
     party: detail.party,
     source: detail.source,
-    canControl,
+    canControl: canControlPlayback,
     currentUserId: detail.currentUserId,
     hostOnlineInPresence,
     playerRef,
@@ -583,8 +638,8 @@ function WatchPartyRoomInner({
     setUrlError(null);
     setShortsWarning(null);
 
-    if (!canControl) {
-      setUrlError('Only the Watch Party host or moderator can change videos.');
+    if (!canControlPlayback) {
+      setUrlError("You are not permitted to change this Watch Party's video.");
       return;
     }
 
@@ -607,10 +662,46 @@ function WatchPartyRoomInner({
   }
 
   async function handleEndWatchParty() {
-    if (detail.source === 'supabase') {
-      await endWatchPartyRpc(partyState.id);
+    setEndingParty(true);
+    setUrlError(null);
+    try {
+      if (detail.source === 'supabase') {
+        await endWatchPartyRpc(partyState.id);
+      }
+      onExit();
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : 'Unable to end Watch Party.');
+    } finally {
+      setEndingParty(false);
     }
-    onExit();
+  }
+
+  async function handleLeaveWatchParty() {
+    setLeavingParty(true);
+    setUrlError(null);
+    try {
+      if (detail.source === 'supabase') {
+        await leaveWatchPartyRpc(partyState.id, partyState.roomId);
+      }
+      onExit();
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : 'Unable to leave Watch Party.');
+    } finally {
+      setLeavingParty(false);
+    }
+  }
+
+  async function handleJoinAsMember() {
+    setJoiningSelf(true);
+    setUrlError(null);
+    try {
+      await joinWatchPartyByCodeRpc(partyState.inviteCode);
+      await onRefreshParty();
+    } catch (err) {
+      setUrlError(err instanceof Error ? err.message : 'Unable to join Watch Party.');
+    } finally {
+      setJoiningSelf(false);
+    }
   }
 
   const activeError = urlError ?? syncError;
@@ -654,18 +745,40 @@ function WatchPartyRoomInner({
             {copiedInvite ? 'Copied' : 'Invite Link'}
           </Button>
 
-          {canControl && (
+          {canEndParty ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
+              disabled={endingParty}
               onClick={() => void handleEndWatchParty()}
               className="text-[var(--cadence-error)] hover:bg-[var(--cadence-error-bg)]"
             >
               <Power className="h-3.5 w-3.5" />
-              End Party
+              {endingParty ? 'Ending...' : 'End Party'}
             </Button>
-          )}
+          ) : detail.isMember ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={leavingParty}
+              onClick={() => void handleLeaveWatchParty()}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {leavingParty ? 'Leaving...' : 'Leave Party'}
+            </Button>
+          ) : detail.source === 'supabase' && partyState.isPublic && partyState.isActive ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={joiningSelf}
+              onClick={() => void handleJoinAsMember()}
+            >
+              {joiningSelf ? 'Joining...' : 'Join Party'}
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -726,7 +839,7 @@ function WatchPartyRoomInner({
               <YouTubeSyncPlayer
               ref={playerRef}
               videoId={partyState.youtubeVideoId}
-              canControl={canControl}
+              canControl={canControlPlayback}
               onTitleDetected={setVideoTitle}
               onDurationDetected={setVideoDuration}
               onTimeTick={setLocalTime}
@@ -750,7 +863,7 @@ function WatchPartyRoomInner({
                   </p>
                   <p className="truncate text-[11px] text-slate-400">
                     ID: <span className="font-mono text-sky-300">{partyState.youtubeVideoId}</span> &middot;
-                    {canControl ? ' Host Video Controls' : ' Synced Viewer (Read-Only)'}
+                    {canControlPlayback ? ' Party Video Controls' : ' Synced Viewer (Read-Only)'}
                   </p>
                 </div>
               </div>
@@ -767,10 +880,10 @@ function WatchPartyRoomInner({
                 min={0}
                 max={videoDuration > 0 ? videoDuration : 100}
                 step={0.5}
-                disabled={!canControl}
+                disabled={!canControlPlayback}
                 value={Math.min(seekDraft ?? localTime, videoDuration > 0 ? videoDuration : 100)}
                 onChange={(e) => {
-                  if (!canControl) return;
+                  if (!canControlPlayback) return;
                   const nextSec = Number(e.target.value);
                   setSeekDraft(nextSec);
                   if (seekTimerRef.current !== null) {
@@ -783,7 +896,7 @@ function WatchPartyRoomInner({
                   }, 180);
                 }}
                 onPointerUp={() => {
-                  if (!canControl || seekDraft === null) return;
+                  if (!canControlPlayback || seekDraft === null) return;
                   if (seekTimerRef.current !== null) {
                     window.clearTimeout(seekTimerRef.current);
                     seekTimerRef.current = null;
@@ -793,7 +906,7 @@ function WatchPartyRoomInner({
                   void hostSeek(finalSec);
                 }}
                 onKeyUp={() => {
-                  if (!canControl || seekDraft === null) return;
+                  if (!canControlPlayback || seekDraft === null) return;
                   if (seekTimerRef.current !== null) {
                     window.clearTimeout(seekTimerRef.current);
                     seekTimerRef.current = null;
@@ -810,7 +923,7 @@ function WatchPartyRoomInner({
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    disabled={!canControl}
+                    disabled={!canControlPlayback}
                     onClick={() => {
                       if (partyState.playbackStatus === 'playing') void hostPause();
                       else void hostPlay();
@@ -835,10 +948,8 @@ function WatchPartyRoomInner({
                   </span>
                 </div>
 
-                {!canControl && (
-                  <span className="text-[11px] text-slate-400">
-                    Host controls playback &amp; video selection
-                  </span>
+                {!canControlPlayback && playbackRestrictionHint && (
+                  <span className="text-[11px] text-slate-400">{playbackRestrictionHint}</span>
                 )}
               </div>
             </div>
@@ -849,19 +960,19 @@ function WatchPartyRoomInner({
                 <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--cadence-text-muted)]" />
                 <input
                   type="text"
-                  disabled={!canControl}
+                  disabled={!canControlPlayback}
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder={
-                    canControl
+                    canControlPlayback
                       ? 'Paste supported YouTube URL (watch?v=, youtu.be/, embed/, live/, or shorts/)...'
-                      : 'Only host or moderator can change the video'
+                      : 'Not permitted to change the video for this party'
                   }
                   aria-label="YouTube video URL"
                   className="h-10 w-full rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface)] pl-10 pr-3.5 text-xs text-[var(--cadence-text)] placeholder:text-[var(--cadence-text-muted)] disabled:opacity-50 focus:border-[var(--cadence-accent-primary)] focus:outline-none"
                 />
               </div>
-              <Button type="submit" variant="primary" size="md" disabled={!canControl}>
+              <Button type="submit" variant="primary" size="md" disabled={!canControlPlayback}>
                 Load Video
               </Button>
             </form>

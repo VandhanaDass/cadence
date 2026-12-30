@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { isBackendConfigured } from '@/lib/env';
+import { getSocketClient } from '@/lib/socketClient';
 import { getSupabaseClient } from '@/lib/supabase';
 import { ensureTrackUuidInSupabase, isUuidString } from '@/services/roomSyncService';
 import {
@@ -161,6 +163,85 @@ export function useRoomSocial({
         bc?.removeEventListener('message', onMsg);
         bc?.close();
         demoChannelRef.current = null;
+      };
+    }
+
+    if (isBackendConfigured) {
+      const socket = getSocketClient();
+      if (!socket || !currentUserId) return;
+
+      let unmounted = false;
+
+      const onRoomMessage = (msg: ChatMessage) => {
+        if (unmounted || (msg.roomId && msg.roomId !== roomId)) return;
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      };
+
+      const onRoomReaction = (payload: {
+        id: string;
+        roomId?: string;
+        userId: string;
+        senderName: string;
+        emoji: string;
+        createdAt: string;
+      }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        if (payload.userId === currentUserId) return;
+        const preset = REACTION_PRESETS.find((r) => r.emoji === payload.emoji);
+        const rx: LiveReaction = {
+          id: payload.id,
+          roomId,
+          userId: payload.userId,
+          senderName: payload.senderName,
+          emoji: payload.emoji,
+          label: preset?.label ?? 'Reaction',
+          trackId: null,
+          createdAt: payload.createdAt,
+          expiresAt: Date.now() + REACTION_TTL_MS,
+        };
+        setReactions((prev) => [...prev.slice(-11), rx]);
+      };
+
+      const onRoomDedication = (payload: {
+        id: string;
+        roomId?: string;
+        fromUserId: string;
+        fromUserName: string;
+        toUserId: string | null;
+        toUserName: string | null;
+        trackId: string;
+        trackTitle: string;
+        trackArtist: string;
+        note: string;
+        createdAt: string;
+      }) => {
+        if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        const ded: RoomDedication = {
+          id: payload.id,
+          roomId,
+          fromUserId: payload.fromUserId,
+          fromName: payload.fromUserName,
+          toUserId: payload.toUserId,
+          toName: payload.toUserName ?? 'Everyone',
+          trackId: payload.trackId,
+          trackTitle: payload.trackTitle,
+          trackArtist: payload.trackArtist,
+          note: payload.note,
+          createdAt: payload.createdAt,
+        };
+        setDedications((prev) => (prev.some((d) => d.id === ded.id) ? prev : [ded, ...prev]));
+      };
+
+      socket.on('room:message', onRoomMessage);
+      socket.on('room:reaction', onRoomReaction);
+      socket.on('room:dedication', onRoomDedication);
+      socket.emit('room:join', { roomId });
+
+      return () => {
+        unmounted = true;
+        socket.off('room:message', onRoomMessage);
+        socket.off('room:reaction', onRoomReaction);
+        socket.off('room:dedication', onRoomDedication);
       };
     }
 
@@ -326,6 +407,15 @@ export function useRoomSocial({
 
       if (source === 'sample') {
         demoChannelRef.current?.postMessage({ type: 'live_reaction', payload: rx });
+        return;
+      }
+
+      if (isBackendConfigured) {
+        getSocketClient()?.emit('room:reaction', {
+          roomId,
+          emoji,
+          senderName: currentUserName,
+        });
         return;
       }
 

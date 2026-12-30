@@ -6,6 +6,7 @@ import { Button, LinkButton } from '@/components/common/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
 import { formatAuthError, validateConfirmPassword, validatePassword } from '@/lib/authValidation';
+import { isBackendConfigured } from '@/lib/env';
 
 function readRecoveryUrlError(searchParams: URLSearchParams): string | null {
   const hashRaw = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
@@ -37,7 +38,9 @@ export function ResetPasswordPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const canReset = authStatus === 'authenticated' || passwordRecoveryPending;
+  const resetToken = searchParams.get('token')?.trim() ?? '';
+  const hasBackendResetToken = isBackendConfigured && resetToken.length > 0 && !urlRecoveryError;
+  const canReset = authStatus === 'authenticated' || passwordRecoveryPending || hasBackendResetToken;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

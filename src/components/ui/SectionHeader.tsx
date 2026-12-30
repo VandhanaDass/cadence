@@ -17,7 +17,7 @@ export function SectionHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 className="font-display text-xl font-bold tracking-tight text-[var(--cadence-text)] sm:text-2xl">
+        <h2 className="text-xl font-semibold tracking-tight text-[var(--cadence-text)] sm:text-2xl">
           {title}
         </h2>
         {subtitle && (

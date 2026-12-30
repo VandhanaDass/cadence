@@ -25,6 +25,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button, IconButton } from '@/components/common/Button';
 import { EqualizerBars } from '@/components/common/EqualizerBars';
 import { AudioVisualizer } from '@/components/media/AudioVisualizer';
+import { HeroVinylStage } from '@/components/media/HeroVinylStage';
 import { MusicReactiveBackdrop } from '@/components/media/MusicReactiveBackdrop';
 import { PageTransition } from '@/components/motion/MotionPrimitives';
 import { ArtworkCover } from '@/components/ui/ArtworkCover';
@@ -68,6 +69,7 @@ export function PlayerPage() {
 
   const { isFavorite, toggleFavorite } = useLibrary();
   const [showQueuePanel, setShowQueuePanel] = useState(true);
+  const [show3DStage, setShow3DStage] = useState(false);
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.durationSeconds ?? 0;
   const repeatLabel =
@@ -90,6 +92,15 @@ export function PlayerPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant={show3DStage ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setShow3DStage((prev) => !prev)}
+            aria-pressed={show3DStage}
+          >
+            3D Stage
+          </Button>
           <Button
             type="button"
             variant="secondary"
@@ -160,15 +171,23 @@ export function PlayerPage() {
               />
             ) : (
               <div className="flex flex-col items-center text-center">
-                <ArtworkCover
-                  from={currentTrack.gradientFrom}
-                  to={currentTrack.gradientTo}
-                  src={currentTrack.artworkUrl}
-                  label={currentTrack.title}
-                  size="xl"
-                  spinning={isPlaying && currentTrack.provider !== 'youtube'}
-                  className="shadow-2xl"
-                />
+                {show3DStage ? (
+                  <HeroVinylStage
+                    isPlaying={isPlaying}
+                    accentColor={currentTrack.gradientFrom || '#F59E0B'}
+                    size="lg"
+                  />
+                ) : (
+                  <ArtworkCover
+                    from={currentTrack.gradientFrom}
+                    to={currentTrack.gradientTo}
+                    src={currentTrack.artworkUrl}
+                    label={currentTrack.title}
+                    size="xl"
+                    spinning={isPlaying && currentTrack.provider !== 'youtube'}
+                    className="shadow-2xl"
+                  />
+                )}
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
                   <Badge variant="slate">{currentTrack.genre}</Badge>

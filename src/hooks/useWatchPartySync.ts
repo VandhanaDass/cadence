@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { YouTubePlayerHandle } from '@/components/watch/YouTubeSyncPlayer';
+import { isBackendConfigured } from '@/lib/env';
+import { getSocketClient } from '@/lib/socketClient';
 import { getSupabaseClient } from '@/lib/supabase';
 import { computeExpectedPosition, shouldCorrectDrift } from '@/lib/syncMath';
 import { fetchServerClockOffsetMs } from '@/services/roomSyncService';
 import {
   fetchWatchPartyDetail,
+  mergeWatchPartyPlaybackUpdate,
   updateWatchPartyPlaybackRpc,
 } from '@/services/watchPartyService';
 import type {
@@ -223,6 +226,98 @@ export function useWatchPartySync({
       };
     }
 
+    if (isBackendConfigured) {
+      const socket = getSocketClient();
+      if (!socket || !currentUserId) return;
+
+      let unmounted = false;
+      setSyncStatus('connecting');
+
+      const onWatchState = (payload: {
+        partyId?: string;
+        youtubeVideoId: string;
+        playbackStatus: PlaybackStatus;
+        playbackPosition: number;
+        serverTimestamp: string;
+        updatedBy: string | null;
+        version: number;
+      }) => {
+        if (unmounted || (payload.partyId && payload.partyId !== initialParty.id)) return;
+        applyVideoSnapshot({
+          ...partyRef.current,
+          youtubeVideoId: payload.youtubeVideoId,
+          playbackStatus: payload.playbackStatus,
+          playbackPosition: payload.playbackPosition,
+          serverTimestamp: payload.serverTimestamp,
+          updatedBy: payload.updatedBy,
+          version: payload.version,
+        });
+      };
+
+      const onWatchEnded = (payload: { partyId?: string }) => {
+        if (unmounted || (payload.partyId && payload.partyId !== initialParty.id)) return;
+        setPartyState((prev) => ({ ...prev, isActive: false }));
+      };
+
+      const joinWatchSocket = () => {
+        socket.emit('watch:join', { partyId: initialParty.id }, (ack?: { ok?: boolean }) => {
+          if (!unmounted && ack?.ok) {
+            void resyncFromBackend();
+          }
+        });
+      };
+
+      const onReconnect = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+          joinWatchSocket();
+        }
+      };
+
+      const onDisconnect = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+        }
+      };
+
+      const onConnectError = () => {
+        if (!unmounted) {
+          setSyncStatus('error');
+          setSyncError('Realtime Watch Party connection lost. Retrying...');
+        }
+      };
+
+      socket.on('watch:state_updated', onWatchState);
+      socket.on('watch:ended', onWatchEnded);
+      socket.on('connect', onReconnect);
+      socket.on('disconnect', onDisconnect);
+      socket.on('connect_error', onConnectError);
+      if (socket.connected) joinWatchSocket();
+
+      const onOnline = () => {
+        setSyncStatus('reconnecting');
+        void resyncFromBackend();
+      };
+      const onOffline = () => {
+        setSyncStatus('reconnecting');
+        setSyncError('Network offline — will resynchronize when reconnected.');
+      };
+      window.addEventListener('online', onOnline);
+      window.addEventListener('offline', onOffline);
+
+      return () => {
+        unmounted = true;
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+        socket.off('watch:state_updated', onWatchState);
+        socket.off('watch:ended', onWatchEnded);
+        socket.off('connect', onReconnect);
+        socket.off('disconnect', onDisconnect);
+        socket.off('connect_error', onConnectError);
+        socket.emit('watch:leave', { partyId: initialParty.id });
+      };
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase || !currentUserId) return;
 
@@ -360,7 +455,7 @@ export function useWatchPartySync({
       action: VideoSyncEvent['action']
     ) => {
       if (!canControlRef.current) {
-        setSyncError('Only the Watch Party host or moderator can control video playback.');
+        setSyncError('You are not permitted to control playback for this Watch Party.');
         return;
       }
 
@@ -399,16 +494,22 @@ export function useWatchPartySync({
           currentVer
         );
 
+        const mergedParty = mergeWatchPartyPlaybackUpdate(
+          partyRef.current,
+          updated,
+          currentUserId
+        );
+
         const ev: VideoSyncEvent = {
-          partyId: updated.id,
-          roomId: updated.roomId,
-          youtubeVideoId: updated.youtubeVideoId,
-          status: updated.playbackStatus,
-          positionSeconds: updated.playbackPosition,
-          serverTimestamp: updated.serverTimestamp,
-          hostId: updated.hostId,
-          updatedBy: currentUserId ?? updated.hostId,
-          version: updated.version,
+          partyId: partyRef.current.id,
+          roomId: mergedParty.roomId,
+          youtubeVideoId: mergedParty.youtubeVideoId,
+          status: mergedParty.playbackStatus,
+          positionSeconds: mergedParty.playbackPosition,
+          serverTimestamp: mergedParty.serverTimestamp,
+          hostId: mergedParty.hostId,
+          updatedBy: currentUserId ?? mergedParty.hostId,
+          version: mergedParty.version,
           action,
         };
 
@@ -418,7 +519,7 @@ export function useWatchPartySync({
           payload: ev,
         });
 
-        applyVideoSnapshot(updated);
+        applyVideoSnapshot(mergedParty);
       } catch (err) {
         setSyncError(err instanceof Error ? err.message : 'Unable to update video state.');
         await resyncFromBackend();

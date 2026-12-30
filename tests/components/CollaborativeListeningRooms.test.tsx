@@ -34,6 +34,7 @@ const mockState = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   insertedMessages: [] as Array<Record<string, unknown>>,
   insertedDedications: [] as Array<Record<string, unknown>>,
+  queueRowsOverride: null as unknown[] | null,
   ytPlayerCalls: {
     loadVideoById: vi.fn(),
     cueVideoById: vi.fn(),
@@ -303,7 +304,7 @@ vi.mock('@/lib/supabase', () => {
               eq: () => ({
                 eq: () => ({
                   order: async () => ({
-                    data: [
+                    data: mockState.queueRowsOverride ?? [
                       {
                         id: 'rq-1',
                         room_id: ROOM_UUID,
@@ -595,6 +596,7 @@ describe('Prompt 7: Collaborative Listening Rooms, YouTube Sync & Social Interac
     mockState.rpcCalls.length = 0;
     mockState.insertedMessages.length = 0;
     mockState.insertedDedications.length = 0;
+    mockState.queueRowsOverride = null;
     vi.clearAllMocks();
     vi.stubGlobal(
       'Audio',
@@ -743,6 +745,40 @@ describe('Prompt 7: Collaborative Listening Rooms, YouTube Sync & Social Interac
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send Dedication' }));
     await waitFor(() => expect(mockState.insertedDedications.length).toBe(1));
+  });
+
+  it('renders safely when the room queue payload contains malformed rows', async () => {
+    mockState.queueRowsOverride = [
+      null,
+      { id: 'bad-missing-track', room_id: ROOM_UUID, position: 0, status: 'queued' },
+      {
+        id: 'rq-valid',
+        room_id: ROOM_UUID,
+        track_id: TRACK2_UUID,
+        added_by: HOST_UUID,
+        position: 1,
+        status: 'queued',
+        tracks: {
+          id: TRACK2_UUID,
+          title: 'Moonlit Cassette',
+          artist_name: 'Kaito & Solis',
+          genre: 'Lo-Fi Beats',
+          duration_seconds: 16,
+          artwork_url: null,
+          audio_url: '/audio/moonlit-cassette.wav',
+          source_info: 'Self-Created Original Synth WAV',
+          provider: 'html5',
+          youtube_video_id: null,
+          embeddable: true,
+        },
+      },
+    ];
+
+    renderRoom(`/rooms/${ROOM_UUID}`);
+
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Pink Vinyl Hangout');
+    expect(await screen.findByText(/Moonlit Cassette/i)).toBeInTheDocument();
+    expect(screen.getByText('Shared Queue (1)')).toBeInTheDocument();
   });
 
   it('blocks unauthenticated users via ProtectedRoute and rejects unauthorized private room access', async () => {

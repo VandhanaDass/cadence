@@ -71,6 +71,14 @@ export function TopBar() {
     navigate(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search');
   }
 
+  async function handleSignOut() {
+    try {
+      await signOut();
+    } finally {
+      navigate('/login', { replace: true });
+    }
+  }
+
   return (
     <>
       <header className="sticky top-0 z-[var(--cadence-z-sticky)] flex h-16 items-center justify-between gap-3 border-b border-[var(--cadence-divider)] bg-[var(--cadence-backdrop-bar)] px-4 backdrop-blur-xl sm:px-6">
@@ -154,7 +162,7 @@ export function TopBar() {
           {authStatus === 'authenticated' && (
             <button
               type="button"
-              onClick={() => void signOut()}
+              onClick={() => void handleSignOut()}
               aria-label="Sign out"
               title="Sign out"
               className="hidden sm:flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--cadence-border-strong)] bg-[var(--cadence-surface-elevated)] text-[var(--cadence-text-secondary)] hover:bg-[var(--cadence-surface-hover)] hover:text-[var(--cadence-text)] cursor-pointer"

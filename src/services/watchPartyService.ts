@@ -1,4 +1,5 @@
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { apiRequest } from '@/lib/apiClient';
+import { allowDemoMode, isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { SAMPLE_PARTICIPANTS, SAMPLE_WATCH_PARTIES } from '@/data/mockUiData';
 import type {
@@ -58,6 +59,13 @@ export async function fetchPublicWatchParties(): Promise<{
   parties: WatchParty[];
   source: 'supabase' | 'sample';
 }> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ parties: WatchParty[] }>('/api/watch-parties/public', {
+      auth: false,
+    });
+    return { parties: res.parties, source: 'supabase' };
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     if (!allowDemoMode) {
@@ -118,6 +126,18 @@ export async function createWatchPartyRpc(input: {
   isPublic: boolean;
   maxMembers?: number;
 }): Promise<WatchParty> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ party: WatchParty }>('/api/watch-parties', {
+      method: 'POST',
+      body: {
+        title: input.title.trim(),
+        youtubeVideoId: input.youtubeVideoId,
+        isPublic: input.isPublic,
+      },
+    });
+    return res.party;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase is not configured (.env). Connect Supabase to host live watch parties.');
@@ -163,6 +183,14 @@ export async function joinWatchPartyByCodeRpc(inviteCode: string): Promise<strin
   const code = inviteCode.trim().toUpperCase();
   if (!code) throw new Error('Please enter a Watch Party invite code.');
 
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ party: WatchParty }>('/api/watch-parties/join', {
+      method: 'POST',
+      body: { inviteCode: code },
+    });
+    return res.party.id;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase backend is not configured.');
@@ -184,13 +212,99 @@ export async function joinWatchPartyByCodeRpc(inviteCode: string): Promise<strin
   return String((data as Record<string, unknown>).id);
 }
 
+export interface WatchPartyPlaybackUpdate {
+  partyId: string;
+  roomId: string;
+  youtubeVideoId: string;
+  playbackStatus: PlaybackStatus;
+  playbackPosition: number;
+  serverTimestamp: string;
+  updatedBy: string | null;
+  version: number;
+}
+
+export function mergeWatchPartyPlaybackUpdate(
+  current: WatchParty,
+  update: WatchPartyPlaybackUpdate,
+  fallbackUpdatedBy?: string | null
+): WatchParty {
+  return {
+    ...current,
+    roomId: update.roomId || current.roomId,
+    youtubeVideoId: update.youtubeVideoId,
+    playbackStatus: update.playbackStatus,
+    playbackPosition: update.playbackPosition,
+    serverTimestamp: update.serverTimestamp,
+    updatedBy: update.updatedBy ?? fallbackUpdatedBy ?? current.updatedBy,
+    version: update.version,
+  };
+}
+
+export type WatchPartyRuntimeMode = 'sample' | 'backend' | 'supabase';
+
+export interface WatchPartyControlPermissions {
+  canControlPlayback: boolean;
+  canEndParty: boolean;
+}
+
+/**
+ * Resolves Watch Party control permissions for the current viewer.
+ *
+ * - `backend` mode (Phase 1): every active member of the party can play, pause,
+ *   seek and change the video — mirrored by `updateWatchPartyPlayback` in the
+ *   Express backend, which only rejects non-members. Ending the party remains
+ *   host-only.
+ * - `supabase` mode (legacy): the `update_watch_party_playback` PostgreSQL RPC
+ *   still enforces host/moderator-only control, so the UI mirrors that limit.
+ * - `sample` (demo) mode: any non-guest viewer acts as the host.
+ */
+export function resolveWatchPartyControlPermissions(
+  detail: WatchPartyDetailData,
+  mode: WatchPartyRuntimeMode,
+  isDemoGuestViewer = false
+): WatchPartyControlPermissions {
+  if (mode === 'sample') {
+    return {
+      canControlPlayback: !isDemoGuestViewer,
+      canEndParty: !isDemoGuestViewer,
+    };
+  }
+
+  if (mode === 'supabase') {
+    const hostOrModerator =
+      detail.currentUserRole === 'host' || detail.currentUserRole === 'moderator';
+    return { canControlPlayback: hostOrModerator, canEndParty: hostOrModerator };
+  }
+
+  const isHost =
+    detail.party.hostId === detail.currentUserId || detail.currentUserRole === 'host';
+  const isMember = Boolean(detail.isMember) || isHost;
+  return { canControlPlayback: isMember, canEndParty: isHost };
+}
+
 export async function updateWatchPartyPlaybackRpc(
   partyId: string,
   videoId: string,
   status: PlaybackStatus,
   positionSeconds: number,
   expectedVersion?: number
-): Promise<WatchParty> {
+): Promise<WatchPartyPlaybackUpdate> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ state: WatchPartyPlaybackUpdate }>(
+      `/api/watch-parties/${encodeURIComponent(partyId)}/playback`,
+      {
+        method: 'POST',
+        body: {
+          youtubeVideoId: videoId,
+          playbackStatus: status,
+          playbackPosition: Math.max(0, positionSeconds),
+          expectedVersion,
+        },
+      }
+    );
+    return res.state;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase not configured.');
 
@@ -208,28 +322,48 @@ export async function updateWatchPartyPlaybackRpc(
 
   const row = data as Record<string, unknown>;
   return {
-    id: String(row.id),
+    partyId: String(row.id),
     roomId: String(row.room_id),
-    title: String(row.title),
-    hostId: String(row.host_id),
-    inviteCode: String(row.invite_code),
     youtubeVideoId: String(row.youtube_video_id),
-    isPublic: Boolean(row.is_public),
-    isActive: Boolean(row.is_active),
     playbackStatus: (row.playback_status as PlaybackStatus) ?? 'paused',
     playbackPosition: Number(row.playback_position ?? 0),
     serverTimestamp: String(row.server_timestamp),
     updatedBy: row.updated_by ? String(row.updated_by) : null,
     version: Number(row.state_version ?? 1),
-    viewerCount: 1,
-    createdAt: String(row.created_at),
   };
 }
 
 export async function endWatchPartyRpc(partyId: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/watch-parties/${encodeURIComponent(partyId)}/end`, {
+      method: 'POST',
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) return;
   const { error } = await supabase.rpc('end_watch_party', { p_party_id: partyId });
+  if (error) throw new Error(error.message);
+}
+
+export async function leaveWatchPartyRpc(partyId: string, roomId: string): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/watch-parties/${encodeURIComponent(partyId)}/leave`, {
+      method: 'POST',
+    });
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes?.user) return;
+  const { error } = await supabase
+    .from('room_members')
+    .delete()
+    .eq('room_id', roomId)
+    .eq('user_id', userRes.user.id);
   if (error) throw new Error(error.message);
 }
 
@@ -239,6 +373,26 @@ export async function fetchWatchPartyDetail(partyId: string): Promise<WatchParty
       throw new Error('Demo Watch Parties are only available in local Demo Mode.');
     }
     return mapSampleWatchParty(partyId);
+  }
+
+  if (isBackendConfigured) {
+    const [meRes, detail] = await Promise.all([
+      apiRequest<{ user: { id: string } }>('/api/auth/me').catch(() => null),
+      apiRequest<{
+        party: WatchParty;
+        members: RoomMemberDetail[];
+        currentUserRole: RoomRole | null;
+        isMember: boolean;
+      }>(`/api/watch-parties/${encodeURIComponent(partyId)}`),
+    ]);
+    return {
+      party: detail.party,
+      members: detail.members,
+      currentUserId: meRes?.user.id ?? null,
+      currentUserRole: detail.currentUserRole,
+      isMember: detail.isMember,
+      source: 'supabase',
+    };
   }
 
   const supabase = getSupabaseClient();

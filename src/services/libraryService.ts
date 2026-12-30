@@ -1,6 +1,7 @@
+import { apiRequest, getAccessToken } from '@/lib/apiClient';
 import { SAMPLE_PLAYLISTS, SAMPLE_TRACKS } from '@/data/mockUiData';
 import { validateAvatarFile } from '@/lib/authValidation';
-import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
+import { allowDemoMode, isBackendConfigured, isSupabaseConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { mapSupabaseTrackRow, registerCatalogTracks } from '@/services/musicProvider';
 import type { LibraryPlaylist, LibraryStorageMode } from '@/types';
@@ -204,6 +205,15 @@ export async function uploadPlaylistCoverImage(
   const err = validateAvatarFile(file);
   if (err) throw new Error(err);
 
+  if (isBackendConfigured) {
+    const res = await apiRequest<{ coverUrl: string }>('/api/uploads/playlist-cover', {
+      method: 'POST',
+      headers: { 'Content-Type': file.type },
+      body: file,
+    });
+    return res.coverUrl;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase || !isSupabaseConfigured || !userId) {
     return await new Promise<string>((resolve, reject) => {
@@ -248,6 +258,36 @@ async function getAuthenticatedUserId(): Promise<string | null> {
 }
 
 export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
+  if (isBackendConfigured) {
+    if (!getAccessToken()) {
+      return {
+        favoriteIds: [],
+        savedTrackIds: [],
+        recentHistoryIds: [],
+        playlists: [],
+        storageMode: 'supabase',
+        userId: null,
+      };
+    }
+    const [meRes, snap] = await Promise.all([
+      apiRequest<{ user: { id: string } }>('/api/auth/me'),
+      apiRequest<{
+        favoriteIds: string[];
+        savedTrackIds: string[];
+        recentHistoryIds: string[];
+        playlists: LibraryPlaylist[];
+      }>('/api/library/snapshot'),
+    ]);
+    return {
+      favoriteIds: snap.favoriteIds,
+      savedTrackIds: snap.savedTrackIds,
+      recentHistoryIds: snap.recentHistoryIds,
+      playlists: snap.playlists,
+      storageMode: 'supabase',
+      userId: meRes.user.id,
+    };
+  }
+
   const supabase = getSupabaseClient();
   const userId = await getAuthenticatedUserId();
 
@@ -410,6 +450,17 @@ export async function saveFavoriteToggle(
   mode: LibraryStorageMode,
   userId: string | null
 ): Promise<string[]> {
+  if (isBackendConfigured && mode === 'supabase' && userId) {
+    assertSupabaseTrackUuid(trackId, 'favourited');
+    if (currentlyFavorite) {
+      await apiRequest(`/api/library/favorites/${encodeURIComponent(trackId)}`, { method: 'DELETE' });
+    } else {
+      await apiRequest(`/api/library/favorites/${encodeURIComponent(trackId)}`, { method: 'POST' });
+    }
+    const snap = await apiRequest<{ favoriteIds: string[] }>('/api/library/snapshot');
+    return snap.favoriteIds;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
     assertSupabaseTrackUuid(trackId, 'favourited in Supabase');
@@ -448,6 +499,17 @@ export async function saveSavedTrackToggle(
   mode: LibraryStorageMode,
   userId: string | null
 ): Promise<string[]> {
+  if (isBackendConfigured && mode === 'supabase' && userId) {
+    assertSupabaseTrackUuid(trackId, 'saved to your library');
+    if (currentlySaved) {
+      await apiRequest(`/api/library/saved/${encodeURIComponent(trackId)}`, { method: 'DELETE' });
+    } else {
+      await apiRequest(`/api/library/saved/${encodeURIComponent(trackId)}`, { method: 'POST' });
+    }
+    const snap = await apiRequest<{ savedTrackIds: string[] }>('/api/library/snapshot');
+    return snap.savedTrackIds;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
     assertSupabaseTrackUuid(trackId, 'saved to your Supabase library');
@@ -504,6 +566,14 @@ export async function createPlaylistRecord(
   const name = input.name.trim();
   const description = input.description.trim();
   const coverUrl = input.coverUrl?.trim() || null;
+
+  if (isBackendConfigured && mode === 'supabase' && userId) {
+    const res = await apiRequest<{ playlist: LibraryPlaylist }>('/api/playlists', {
+      method: 'POST',
+      body: { name, description, coverUrl, isPublic: input.isPublic },
+    });
+    return res.playlist;
+  }
 
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
@@ -573,6 +643,14 @@ export async function updatePlaylistRecord(
   const description = input.description.trim();
   const coverUrl = input.coverUrl?.trim() || null;
 
+  if (isBackendConfigured && mode === 'supabase' && userId) {
+    await apiRequest(`/api/playlists/${encodeURIComponent(playlistId)}`, {
+      method: 'PATCH',
+      body: { name, description, coverUrl, isPublic: input.isPublic },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
     const { error } = await supabase
@@ -610,6 +688,13 @@ export async function deletePlaylistRecord(
   mode: LibraryStorageMode,
   userId: string | null
 ): Promise<void> {
+  if (isBackendConfigured && mode === 'supabase' && userId) {
+    await apiRequest(`/api/playlists/${encodeURIComponent(playlistId)}`, {
+      method: 'DELETE',
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase && userId) {
     const { error } = await supabase
@@ -633,6 +718,15 @@ export async function addTrackToPlaylistRecord(
 ): Promise<string[]> {
   if (currentTrackIds.includes(trackId)) {
     return currentTrackIds;
+  }
+
+  if (isBackendConfigured && mode === 'supabase') {
+    assertSupabaseTrackUuid(trackId, 'added to a playlist');
+    const res = await apiRequest<{ playlist: LibraryPlaylist }>(
+      `/api/playlists/${encodeURIComponent(playlistId)}/tracks`,
+      { method: 'POST', body: { trackId } }
+    );
+    return res.playlist.trackIds;
   }
 
   const supabase = getSupabaseClient();
@@ -680,6 +774,14 @@ export async function removeTrackFromPlaylistRecord(
   currentTrackIds: string[],
   mode: LibraryStorageMode
 ): Promise<string[]> {
+  if (isBackendConfigured && mode === 'supabase') {
+    const res = await apiRequest<{ playlist: LibraryPlaylist }>(
+      `/api/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
+      { method: 'DELETE' }
+    );
+    return res.playlist.trackIds;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase) {
     const { data: rpcTracks, error: rpcErr } = await supabase.rpc('remove_playlist_track', {
@@ -723,6 +825,14 @@ export async function reorderPlaylistTracksRecord(
   orderedTrackIds: string[],
   mode: LibraryStorageMode
 ): Promise<void> {
+  if (isBackendConfigured && mode === 'supabase') {
+    await apiRequest(`/api/playlists/${encodeURIComponent(playlistId)}/tracks/reorder`, {
+      method: 'PUT',
+      body: { orderedTrackIds },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (mode === 'supabase' && supabase) {
     const { error: rpcErr } = await supabase.rpc('reorder_playlist_tracks', {

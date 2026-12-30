@@ -1,3 +1,5 @@
+import { apiRequest } from '@/lib/apiClient';
+import { isBackendConfigured } from '@/lib/env';
 import { getSupabaseClient } from '@/lib/supabase';
 import { getYouTubeWatchUrl } from '@/lib/youtubeIframeApi';
 import { formatTime } from '@/services/tracksService';
@@ -61,6 +63,19 @@ const ACCENT_PAIRS: Array<[string, string]> = [
 ];
 
 export async function fetchServerClockOffsetMs(): Promise<number> {
+  if (isBackendConfigured) {
+    try {
+      const t0 = Date.now();
+      const res = await apiRequest<{ serverTime: string }>('/api/server-time', { auth: false });
+      const t1 = Date.now();
+      const serverMs = Date.parse(res.serverTime);
+      if (!Number.isFinite(serverMs)) return 0;
+      return serverMs - (t0 + t1) / 2;
+    } catch {
+      return 0;
+    }
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) return 0;
 
@@ -85,6 +100,38 @@ export async function pushRoomPlaybackState(
   positionSeconds: number,
   expectedVersion?: number
 ): Promise<RoomState> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{
+      state: {
+        roomId: string;
+        currentTrackId: string | null;
+        playbackStatus: PlaybackStatus;
+        playbackPosition: number;
+        serverTimestamp: string;
+        updatedBy: string | null;
+        version: number;
+      };
+    }>(`/api/rooms/${encodeURIComponent(roomId)}/playback`, {
+      method: 'POST',
+      body: {
+        trackId,
+        playbackStatus: status,
+        playbackPosition: Math.max(0, positionSeconds),
+        expectedVersion,
+      },
+    });
+    return {
+      roomId: res.state.roomId,
+      currentTrackId: res.state.currentTrackId,
+      status: res.state.playbackStatus,
+      positionSeconds: res.state.playbackPosition,
+      serverTimestamp: res.state.serverTimestamp,
+      hostId: '',
+      updatedBy: res.state.updatedBy,
+      version: res.state.version,
+    };
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase client not configured.');
@@ -116,6 +163,30 @@ export async function pushRoomPlaybackState(
 }
 
 export async function advanceRoomQueueRpc(roomId: string): Promise<RoomState> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{
+      state: {
+        roomId: string;
+        currentTrackId: string | null;
+        playbackStatus: PlaybackStatus;
+        playbackPosition: number;
+        serverTimestamp: string;
+        updatedBy: string | null;
+        version: number;
+      };
+    }>(`/api/rooms/${encodeURIComponent(roomId)}/queue/advance`, { method: 'POST' });
+    return {
+      roomId: res.state.roomId,
+      currentTrackId: res.state.currentTrackId,
+      status: res.state.playbackStatus,
+      positionSeconds: res.state.playbackPosition,
+      serverTimestamp: res.state.serverTimestamp,
+      hostId: '',
+      updatedBy: res.state.updatedBy,
+      version: res.state.version,
+    };
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase client not configured.');
 
@@ -145,13 +216,32 @@ export async function ensureTrackUuidInSupabase(track: PlayerTrack): Promise<str
     return track.id;
   }
 
+  const videoId =
+    track.youtubeVideoId || (track.id.startsWith('yt:') ? track.id.slice(3) : '');
+
+  if (isBackendConfigured) {
+    if (!videoId) {
+      throw new Error('This track cannot be persisted to a listening room.');
+    }
+    const res = await apiRequest<{ track: PlayerTrack }>('/api/tracks/youtube-upsert', {
+      method: 'POST',
+      body: {
+        youtubeVideoId: videoId,
+        title: track.title,
+        artistName: track.artist,
+        durationSeconds: Math.max(1, Math.round(track.durationSeconds || 180)),
+        artworkUrl: track.artworkUrl ?? null,
+        genre: track.genre || 'YouTube Music',
+        embeddable: track.embeddable !== false,
+      },
+    });
+    return res.track.id;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     throw new Error('Supabase client not configured.');
   }
-
-  const videoId =
-    track.youtubeVideoId || (track.id.startsWith('yt:') ? track.id.slice(3) : '');
 
   if (!videoId) {
     throw new Error('This track cannot be persisted to a Supabase listening room.');
@@ -181,6 +271,14 @@ export async function reorderRoomQueueRpc(
   roomId: string,
   orderedQueueIds: string[]
 ): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/queue`, {
+      method: 'POST',
+      body: { action: 'reorder', orderedIds: orderedQueueIds },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase client not configured.');
 
@@ -199,6 +297,14 @@ export async function playNextRoomQueueRpc(
   roomId: string,
   opts: { queueItemId?: string; trackId?: string }
 ): Promise<void> {
+  if (isBackendConfigured) {
+    await apiRequest(`/api/rooms/${encodeURIComponent(roomId)}/queue`, {
+      method: 'POST',
+      body: { action: 'play_next', queueItemId: opts.queueItemId, trackId: opts.trackId },
+    });
+    return;
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase client not configured.');
 
@@ -251,6 +357,37 @@ export async function fetchLatestRoomSyncSnapshot(
   roomId: string,
   fallbackCatalog: PlayerTrack[]
 ): Promise<{ state: RoomState | null; currentTrack: PlayerTrack | null; queue: RoomQueueItem[] }> {
+  if (isBackendConfigured) {
+    const res = await apiRequest<{
+      room: { hostId: string };
+      state: {
+        roomId: string;
+        currentTrackId: string | null;
+        playbackStatus: PlaybackStatus;
+        playbackPosition: number;
+        serverTimestamp: string;
+        updatedBy: string | null;
+        version: number;
+        track: PlayerTrack | null;
+      };
+      queue: RoomQueueItem[];
+    }>(`/api/rooms/${encodeURIComponent(roomId)}`);
+    return {
+      state: {
+        roomId: res.state.roomId,
+        currentTrackId: res.state.currentTrackId,
+        status: res.state.playbackStatus,
+        positionSeconds: res.state.playbackPosition,
+        serverTimestamp: res.state.serverTimestamp,
+        hostId: res.room.hostId,
+        updatedBy: res.state.updatedBy,
+        version: res.state.version,
+      },
+      currentTrack: res.state.track,
+      queue: res.queue,
+    };
+  }
+
   const supabase = getSupabaseClient();
   if (!supabase) {
     return { state: null, currentTrack: null, queue: [] };
@@ -300,9 +437,12 @@ export async function fetchLatestRoomSyncSnapshot(
       }
     : null;
 
+  const safeQueueRows = (Array.isArray(queueRows) ? queueRows : []).filter(
+    (r): r is Record<string, unknown> => Boolean(r) && typeof r === 'object'
+  );
   const addedByIds = Array.from(
     new Set(
-      (queueRows ?? [])
+      safeQueueRows
         .map((r) => (r.added_by ? String(r.added_by) : null))
         .filter((v): v is string => Boolean(v))
     )
@@ -322,23 +462,29 @@ export async function fetchLatestRoomSyncSnapshot(
     }
   }
 
-  const queue: RoomQueueItem[] = (queueRows ?? []).map((rec, idx) => {
-    const t = (rec.tracks as Record<string, unknown> | null) ?? {};
+  const queue: RoomQueueItem[] = safeQueueRows.flatMap((rec, idx) => {
+    if (!rec.track_id) return [];
+    const t =
+      rec.tracks && typeof rec.tracks === 'object'
+        ? (rec.tracks as Record<string, unknown>)
+        : {};
     const pair = ACCENT_PAIRS[idx % ACCENT_PAIRS.length];
     const mappedTrack = mapSupabaseTrackRecord(t, String(rec.track_id), pair);
     const addedById = rec.added_by ? String(rec.added_by) : null;
     const adder = addedById ? adderMap.get(addedById) : undefined;
-    return {
-      id: String(rec.id),
-      roomId: String(rec.room_id),
-      trackId: String(rec.track_id),
-      track: mappedTrack,
-      position: Number(rec.position ?? idx),
-      status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
-      addedBy: addedById,
-      addedByName: adder?.displayName,
-      addedByUsername: adder?.username,
-    };
+    return [
+      {
+        id: String(rec.id ?? `queue-${idx}`),
+        roomId: String(rec.room_id ?? roomId),
+        trackId: String(rec.track_id),
+        track: mappedTrack,
+        position: Number(rec.position ?? idx),
+        status: (rec.status as 'queued' | 'playing' | 'played') ?? 'queued',
+        addedBy: addedById,
+        addedByName: adder?.displayName,
+        addedByUsername: adder?.username,
+      },
+    ];
   });
 
   const currentTrack = state?.currentTrackId

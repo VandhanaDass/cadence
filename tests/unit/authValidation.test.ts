@@ -20,9 +20,15 @@ describe('authValidation helpers', () => {
     expect(validateFullName('Aarav Mehta')).toBeNull();
 
     expect(normalizeUsername(' Aarav Mehta! ')).toBe('aarav_mehta');
+    expect(normalizeUsername('Maya.Sound-99')).toBe('mayasound99');
+    expect(normalizeUsername('a'.repeat(30))).toBe('a'.repeat(24));
     expect(validateUsername('ab')).toBeTruthy();
     expect(validateUsername('bad user')).toBeTruthy();
-    expect(validateUsername('aarav_mehta.99')).toBeNull();
+    expect(validateUsername('aarav_mehta.99')).toBeTruthy();
+    expect(validateUsername('aarav-mehta')).toBeTruthy();
+    expect(validateUsername('a'.repeat(25))).toBeTruthy();
+    expect(validateUsername('aarav_mehta_99')).toBeNull();
+    expect(validateUsername('a'.repeat(24))).toBeNull();
 
     expect(validateEmail('not-an-email')).toBeTruthy();
     expect(validateEmail('listener@cadence.app')).toBeNull();
@@ -47,6 +53,9 @@ describe('authValidation helpers', () => {
 
     const wrongType = new File(['bad'], 'doc.pdf', { type: 'application/pdf' });
     expect(validateAvatarFile(wrongType)).toMatch(/PNG, JPG, WebP, or GIF/);
+
+    const emptyFile = new File([], 'empty.png', { type: 'image/png' });
+    expect(validateAvatarFile(emptyFile)).toMatch(/empty/i);
 
     const oversized = new File(['big'], 'huge.jpg', { type: 'image/jpeg' });
     Object.defineProperty(oversized, 'size', { value: MAX_AVATAR_BYTES + 1 });
@@ -83,6 +92,7 @@ describe('authValidation helpers', () => {
     expect(formatAuthError('session_not_found')).toMatch(/sign in again/i);
 
     expect(sanitizeRedirectPath('/playlists/123?sort=title')).toBe('/playlists/123?sort=title');
+    expect(sanitizeRedirectPath('/dashboard?from=e2e#queue')).toBe('/dashboard?from=e2e#queue');
     expect(sanitizeRedirectPath('https://evil.example/phish')).toBe('/home');
     expect(sanitizeRedirectPath('//evil.example')).toBe('/home');
     expect(sanitizeRedirectPath(null)).toBe('/home');
