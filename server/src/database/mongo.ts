@@ -29,7 +29,8 @@ export async function connectDatabase(
   client = new MongoClient(uri, {
     maxPoolSize: 20,
     minPoolSize: 2,
-    serverSelectionTimeoutMS: 5000,
+    serverSelectionTimeoutMS: 15000,
+    family: 4,
   });
 
   await client.connect();
