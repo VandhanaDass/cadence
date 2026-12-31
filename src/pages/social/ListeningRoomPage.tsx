@@ -745,10 +745,10 @@ export function ListeningRoomPage() {
           >
             <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
               <ArtworkCover
-                from={stageTrack.gradientFrom}
-                to={stageTrack.gradientTo}
-                src={stageTrack.artworkUrl}
-                label={stageTrack.title}
+                from={stageTrack?.gradientFrom ?? room.gradientFrom ?? activeTheme.gradientFrom}
+                to={stageTrack?.gradientTo ?? room.gradientTo ?? activeTheme.gradientTo}
+                src={stageTrack?.artworkUrl ?? room.artworkUrl}
+                label={stageTrack?.title ?? room.name}
                 size="lg"
                 className="sm:h-40 sm:w-40 shadow-2xl"
               />
@@ -756,8 +756,8 @@ export function ListeningRoomPage() {
               <div className="min-w-0 flex-1 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="cyan">{stageTrack.genre}</Badge>
-                    {stageTrack.youtubeUrl && (
+                    <Badge variant="cyan">{stageTrack?.genre ?? 'Room Queue'}</Badge>
+                    {stageTrack?.youtubeUrl && (
                       <a
                         href={stageTrack.youtubeUrl}
                         target="_blank"
@@ -788,9 +788,11 @@ export function ListeningRoomPage() {
 
                 <div>
                   <h2 className="truncate font-display text-2xl font-bold text-white">
-                    {stageTrack.title}
+                    {stageTrack?.title ?? 'No track queued yet'}
                   </h2>
-                  <p className="text-sm text-slate-300">{stageTrack.artist}</p>
+                  <p className="text-sm text-slate-300">
+                    {stageTrack?.artist ?? 'Search YouTube or add a track to the queue to start listening'}
+                  </p>
                 </div>
 
                 <AudioVisualizer
