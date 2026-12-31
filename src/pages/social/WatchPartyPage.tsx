@@ -31,6 +31,7 @@ import {
   type YouTubePlayerHandle,
 } from '@/components/watch/YouTubeSyncPlayer';
 import { usePlayer } from '@/context/PlayerContext';
+import { useOptionalAuth } from '@/context/AuthContext';
 import { useRoomPresence } from '@/hooks/useRoomPresence';
 import { useRoomSocial } from '@/hooks/useRoomSocial';
 import { useWatchPartySync } from '@/hooks/useWatchPartySync';
@@ -103,6 +104,7 @@ function WatchSyncBadge({ status }: { status: SyncConnectionStatus }) {
 
 function WatchPartyHub() {
   const navigate = useNavigate();
+  const auth = useOptionalAuth();
   const [searchParams] = useSearchParams();
   const initialInviteCode = (searchParams.get('code') ?? '').trim().toUpperCase();
   const [publicParties, setPublicParties] = useState<WatchParty[]>([]);
@@ -185,6 +187,14 @@ function WatchPartyHub() {
   async function handleJoinCode(e: React.FormEvent) {
     e.preventDefault();
     setJoinError(null);
+    const trimmedCode = joinCode.trim().toUpperCase();
+    if (auth && auth.authStatus === 'signed_out') {
+      const target = trimmedCode
+        ? `/watch?code=${encodeURIComponent(trimmedCode)}`
+        : '/watch';
+      navigate(`/login?redirect=${encodeURIComponent(target)}`);
+      return;
+    }
     setJoining(true);
     try {
       const id = await joinWatchPartyByCodeRpc(joinCode);
@@ -199,6 +209,11 @@ function WatchPartyHub() {
   async function handleJoinPublicParty(party: WatchParty) {
     if (party.id.startsWith('demo-')) {
       navigate(`/watch/${party.id}`);
+      return;
+    }
+    if (auth && auth.authStatus === 'signed_out') {
+      const target = `/watch?code=${encodeURIComponent(party.inviteCode)}`;
+      navigate(`/login?redirect=${encodeURIComponent(target)}`);
       return;
     }
     setJoinError(null);

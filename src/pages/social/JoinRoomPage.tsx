@@ -28,6 +28,12 @@ export function JoinRoomPage() {
   const [joiningId, setJoiningId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initialParam) {
+      setCode(initialParam);
+    }
+  }, [initialParam]);
+
+  useEffect(() => {
     void fetchActivePublicRooms()
       .then((res) => setPublicRooms(res.rooms))
       .catch(() => {

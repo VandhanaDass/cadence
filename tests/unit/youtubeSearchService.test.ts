@@ -141,4 +141,41 @@ describe('youtubeSearchService', () => {
       searchYouTubeMusic({ query: 'Shape of You', signal: controller.signal })
     ).rejects.toMatchObject({ code: 'aborted' });
   });
+
+  it('uses GET with query parameters when isBackendConfigured targets /api/youtube/search', async () => {
+    vi.spyOn(envModule, 'isBackendConfigured', 'get').mockReturnValue(true);
+    vi.spyOn(envModule, 'youtubeSearchEndpoint', 'get').mockReturnValue(
+      'https://cadence-api.onrender.com/api/youtube/search'
+    );
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              videoId: 'yt123456789',
+              snippet: { title: 'Rowdy Baby', channelTitle: 'Wunderbar Studios' },
+              contentDetails: { duration: 'PT4M42S' },
+              status: { embeddable: true },
+            },
+          ],
+          nextPageToken: null,
+          totalResults: 1,
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await searchYouTubeMusic({ query: 'Rowdy Baby', language: 'ta', maxResults: 8 });
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].title).toBe('Rowdy Baby');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(String(calledUrl)).toBe(
+      'https://cadence-api.onrender.com/api/youtube/search?q=Rowdy+Baby&maxResults=8&relevanceLanguage=ta'
+    );
+    expect(calledInit?.method).toBe('GET');
+    expect(calledInit?.body).toBeUndefined();
+  });
 });

@@ -59,6 +59,7 @@ import { sanitizeRoomQueue, useRoomSync } from '@/hooks/useRoomSync';
 import {
   closeRoom,
   fetchRoomDetail,
+  joinPublicRoom,
   leaveRoom,
   removeRoomMember,
   transferRoomHost,
@@ -142,6 +143,7 @@ export function ListeningRoomPage() {
 
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [copiedRoomId, setCopiedRoomId] = useState(false);
+  const [joiningSelf, setJoiningSelf] = useState(false);
   const [requestedTrackId, setRequestedTrackId] = useState<string | null>(null);
   const [showHostSettings, setShowHostSettings] = useState(false);
   const [showRoomSearch, setShowRoomSearch] = useState(false);
@@ -549,16 +551,39 @@ export function ListeningRoomPage() {
             </Button>
           )}
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void handleLeaveRoom()}
-            className="text-[var(--cadence-error)] hover:bg-[var(--cadence-error-bg)]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Leave Room
-          </Button>
+          {source === 'supabase' && !detail.isMember && room.isPublic && room.isActive ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={joiningSelf}
+              onClick={() => {
+                setJoiningSelf(true);
+                setActionError(null);
+                void joinPublicRoom(room.id)
+                  .then(() => loadDetail(true))
+                  .catch((err) => {
+                    setActionError(
+                      err instanceof Error ? err.message : 'Unable to join room.'
+                    );
+                  })
+                  .finally(() => setJoiningSelf(false));
+              }}
+            >
+              {joiningSelf ? 'Joining...' : 'Join Room'}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleLeaveRoom()}
+              className="text-[var(--cadence-error)] hover:bg-[var(--cadence-error-bg)]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Leave Room
+            </Button>
+          )}
         </div>
       </header>
 

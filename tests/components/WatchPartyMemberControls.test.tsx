@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { MotionRoot } from '@/components/motion/MotionPrimitives';
@@ -164,6 +164,7 @@ function renderWatchRoom(initialPath = '/watch/party-1') {
 describe('Watch Party member playback controls (Phase 1, backend mode)', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     vi.stubGlobal(
       'Audio',
       vi.fn(function () {
@@ -362,5 +363,47 @@ describe('Watch Party member playback controls (Phase 1, backend mode)', () => {
     );
 
     expect(await screen.findByLabelText('Invitation Code')).toHaveValue('WP-TEST01');
+  });
+
+  it('redirects signed-out users to /login?redirect=... when joining via ?code= in WatchPartyHub', async () => {
+    vi.mocked(fetchPublicWatchParties).mockResolvedValueOnce({ parties: [], source: 'supabase' });
+
+    function LoginProbe() {
+      const loc = useLocation();
+      return <h1>{`LoginTarget:${loc.pathname}${loc.search}`}</h1>;
+    }
+
+    render(
+      <ThemeProvider>
+        <MotionRoot>
+          <ToastProvider>
+            <AuthProvider>
+              <LibraryProvider>
+                <PlayerProvider>
+                  <MemoryRouter initialEntries={['/watch?code=WP-TEST01']}>
+                    <Routes>
+                      <Route path="/watch" element={<WatchPartyPage />} />
+                      <Route path="/login" element={<LoginProbe />} />
+                    </Routes>
+                  </MemoryRouter>
+                </PlayerProvider>
+              </LibraryProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </MotionRoot>
+      </ThemeProvider>
+    );
+
+    expect(await screen.findByLabelText('Invitation Code')).toHaveValue('WP-TEST01');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Join Watch Party' }));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'LoginTarget:/login?redirect=%2Fwatch%3Fcode%3DWP-TEST01',
+      })
+    ).toBeInTheDocument();
   });
 });

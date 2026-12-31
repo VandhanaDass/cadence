@@ -1,4 +1,4 @@
-import { env, youtubeSearchEndpoint } from '@/lib/env';
+import { env, isBackendConfigured, youtubeSearchEndpoint } from '@/lib/env';
 import { getYouTubeWatchUrl } from '@/lib/youtubeIframeApi';
 import type { PlayerTrack, YouTubeLanguageFilter, YouTubeSearchPageResult } from '@/types';
 
@@ -293,31 +293,46 @@ export async function searchYouTubeMusic(
   if (!youtubeSearchEndpoint) {
     throw new YouTubeSearchError(
       'proxy_not_configured',
-      'Live YouTube search requires connecting your Supabase project and deploying the youtube-search Edge Function with a server-side YOUTUBE_API_KEY secret.'
+      'Live YouTube search requires configuring VITE_API_URL (with server YOUTUBE_API_KEY) or a YouTube search proxy.'
     );
-  }
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (env.supabaseAnonKey) {
-    headers.apikey = env.supabaseAnonKey;
-    headers.Authorization = `Bearer ${env.supabaseAnonKey}`;
   }
 
   let response: Response;
   try {
-    response = await fetch(youtubeSearchEndpoint, {
-      method: 'POST',
-      headers,
-      signal: options.signal,
-      body: JSON.stringify({
+    const useExpressGetProxy = isBackendConfigured && !env.youtubeSearchProxyUrl;
+    if (useExpressGetProxy) {
+      const searchParams = new URLSearchParams({
         q: query,
-        pageToken,
-        maxResults,
-        relevanceLanguage: language === 'all' ? null : language,
-      }),
-    });
+        maxResults: String(maxResults),
+      });
+      if (pageToken) searchParams.set('pageToken', pageToken);
+      if (language !== 'all') searchParams.set('relevanceLanguage', language);
+
+      response = await fetch(`${youtubeSearchEndpoint}?${searchParams.toString()}`, {
+        method: 'GET',
+        signal: options.signal,
+      });
+    } else {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (env.supabaseAnonKey) {
+        headers.apikey = env.supabaseAnonKey;
+        headers.Authorization = `Bearer ${env.supabaseAnonKey}`;
+      }
+
+      response = await fetch(youtubeSearchEndpoint, {
+        method: 'POST',
+        headers,
+        signal: options.signal,
+        body: JSON.stringify({
+          q: query,
+          pageToken,
+          maxResults,
+          relevanceLanguage: language === 'all' ? null : language,
+        }),
+      });
+    }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new YouTubeSearchError('aborted', 'Search superseded by a newer query.');

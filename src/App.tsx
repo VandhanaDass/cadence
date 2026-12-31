@@ -319,7 +319,14 @@ export function App() {
                             }
                           />
                           <Route path="/watch" element={<WatchPartyPage />} />
-                          <Route path="/watch/:partyId" element={<WatchPartyPage />} />
+                          <Route
+                            path="/watch/:partyId"
+                            element={
+                              <ProtectedRoute>
+                                <WatchPartyPage />
+                              </ProtectedRoute>
+                            }
+                          />
                         </Route>
 
                         <Route path="*" element={<Navigate to="/" replace />} />
