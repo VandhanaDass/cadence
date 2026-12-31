@@ -327,9 +327,11 @@ export function ListeningRoomPage() {
   }
 
   const { room, members, currentUserId, currentUserRole, source } = detail;
+  const isRoomEnded = roomClosed || !room.isActive;
   const safeQueue = sanitizeRoomQueue(queue);
   const isHost = source === 'sample' ? !isDemoMember : currentUserRole === 'host';
-  const canManageQueue = canControlPlayback;
+  const effectiveCanControlPlayback = canControlPlayback && !isRoomEnded;
+  const canManageQueue = effectiveCanControlPlayback;
   const canEditRoomMeta =
     isHost && (source === 'supabase' || room.id.startsWith('demo-room-'));
   const activeTheme = getLivingRoomTheme(themeId);
@@ -540,18 +542,32 @@ export function ListeningRoomPage() {
           </Button>
 
           {canEditRoomMeta && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowHostSettings((prev) => !prev)}
-            >
-              <Settings2 className="h-3.5 w-3.5" />
-              Host Settings
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowHostSettings((prev) => !prev)}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                Host Settings
+              </Button>
+              {!isRoomEnded && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmClose(true)}
+                  className="text-rose-500 hover:bg-rose-500/15"
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  End Room
+                </Button>
+              )}
+            </>
           )}
 
-          {source === 'supabase' && !detail.isMember && room.isPublic && room.isActive ? (
+          {source === 'supabase' && !detail.isMember && room.isPublic && !isRoomEnded ? (
             <Button
               type="button"
               variant="primary"
@@ -587,7 +603,7 @@ export function ListeningRoomPage() {
         </div>
       </header>
 
-      {roomClosed && (
+      {isRoomEnded && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cadence-warning-border)] bg-[var(--cadence-warning-bg)] px-4 py-3 text-xs text-[var(--cadence-text)]"
@@ -598,6 +614,17 @@ export function ListeningRoomPage() {
           </LinkButton>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmClose}
+        onOpenChange={setConfirmClose}
+        title={`End "${room.name}"?`}
+        description="Ending the room disconnects all participants and disables old invitation links."
+        confirmLabel="Confirm End Room"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleCloseRoom}
+      />
 
       {combinedError && (
         <div
@@ -638,17 +665,6 @@ export function ListeningRoomPage() {
               Close Room
             </button>
           </div>
-
-          <ConfirmDialog
-            open={confirmClose}
-            onOpenChange={setConfirmClose}
-            title={`Close "${room.name}"?`}
-            description="Closing the room ends the session for all active participants."
-            confirmLabel="Confirm Close Room"
-            cancelLabel="Cancel"
-            destructive
-            onConfirm={handleCloseRoom}
-          />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>

@@ -268,4 +268,53 @@ describe('YouTubeSearchPanel & PlayerContext YouTube IFrame integration', () => 
     fireEvent.click(screen.getByRole('button', { name: /Retry Search/i }));
     await waitFor(() => expect(screen.getByText('Tum Hi Ho')).toBeInTheDocument());
   });
+
+  it('closes the floating YouTube video dock via the X button and stops playback without clearing track state', async () => {
+    vi.spyOn(envModule, 'hasYouTubeSearchProxy', 'get').mockReturnValue(true);
+    vi.spyOn(envModule, 'youtubeSearchEndpoint', 'get').mockReturnValue(
+      'https://example.supabase.co/functions/v1/youtube-search'
+    );
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              videoId: 'closeVid001',
+              snippet: { title: 'Closeable Song', channelTitle: 'Cadence Channel' },
+              contentDetails: { duration: 'PT3M10S' },
+              status: { embeddable: true },
+            },
+          ],
+          nextPageToken: null,
+          totalResults: 1,
+        }),
+        { status: 200 }
+      )
+    );
+
+    renderHarness();
+
+    fireEvent.change(screen.getByLabelText('YouTube search box'), {
+      target: { value: 'Closeable Song' },
+    });
+    await waitFor(() => expect(screen.getByText('Closeable Song')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Closeable Song' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('active-track-title')).toHaveTextContent('Closeable Song')
+    );
+
+    const dock = screen.getByTestId('cadence-youtube-player-dock');
+    expect(dock.className).not.toContain('opacity-0');
+
+    const closeBtn = screen.getByRole('button', { name: 'Close video player' });
+    fireEvent.click(closeBtn);
+
+    expect(mockYtPlayer.pauseVideo).toHaveBeenCalled();
+    expect(screen.getByTestId('is-playing')).toHaveTextContent('false');
+    expect(screen.getByTestId('active-track-title')).toHaveTextContent('Closeable Song');
+    expect(dock.className).toContain('opacity-0');
+    expect(screen.queryByRole('button', { name: 'Close video player' })).not.toBeInTheDocument();
+  });
 });

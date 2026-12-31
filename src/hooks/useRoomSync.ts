@@ -414,18 +414,22 @@ export function useRoomSync({
         serverTimestamp: string;
         updatedBy: string | null;
         version: number;
+        track?: PlayerTrack | null;
       }) => {
         if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
-        void applyAuthoritativeSnapshot({
-          roomId,
-          currentTrackId: payload.currentTrackId,
-          status: payload.playbackStatus,
-          positionSeconds: payload.playbackPosition,
-          serverTimestamp: payload.serverTimestamp,
-          hostId: hostUserId,
-          updatedBy: payload.updatedBy,
-          version: payload.version,
-        });
+        void applyAuthoritativeSnapshot(
+          {
+            roomId,
+            currentTrackId: payload.currentTrackId,
+            status: payload.playbackStatus,
+            positionSeconds: payload.playbackPosition,
+            serverTimestamp: payload.serverTimestamp,
+            hostId: hostUserId,
+            updatedBy: payload.updatedBy,
+            version: payload.version,
+          },
+          payload.track ?? null
+        );
       };
 
       const onQueueUpdated = (payload: { roomId?: string; queue?: unknown }) => {
@@ -452,6 +456,7 @@ export function useRoomSync({
 
       const onRoomClosed = (payload: { roomId?: string }) => {
         if (unmounted || (payload.roomId && payload.roomId !== roomId)) return;
+        setRoomClosed(true);
         setSyncError('This listening room was closed by the host.');
         if (onRefreshRoom) void onRefreshRoom();
       };
@@ -471,20 +476,56 @@ export function useRoomSync({
         }
       };
 
+      const onDisconnect = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+        }
+      };
+
+      const onConnectError = () => {
+        if (!unmounted) {
+          setSyncStatus('error');
+          setSyncError('Realtime room connection lost. Retrying...');
+        }
+      };
+
+      const handleOnline = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+          void resyncFromBackend();
+        }
+      };
+
+      const handleOffline = () => {
+        if (!unmounted) {
+          setSyncStatus('reconnecting');
+          setSyncError('Network connection lost. Waiting to reconnect...');
+        }
+      };
+
       socket.on('room:state_updated', onRoomState);
       socket.on('room:queue_updated', onQueueUpdated);
       socket.on('room:theme_updated', onThemeUpdated);
       socket.on('room:closed', onRoomClosed);
       socket.on('connect', onReconnect);
+      socket.on('disconnect', onDisconnect);
+      socket.on('connect_error', onConnectError);
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('offline', handleOffline);
       if (socket.connected) joinSyncSocket();
 
       return () => {
         unmounted = true;
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
         socket.off('room:state_updated', onRoomState);
         socket.off('room:queue_updated', onQueueUpdated);
         socket.off('room:theme_updated', onThemeUpdated);
         socket.off('room:closed', onRoomClosed);
         socket.off('connect', onReconnect);
+        socket.off('disconnect', onDisconnect);
+        socket.off('connect_error', onConnectError);
+        socket.emit('room:leave', { roomId });
       };
     }
 

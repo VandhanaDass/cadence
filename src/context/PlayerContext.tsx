@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ExternalLink, Maximize2, Minimize2, Tv } from 'lucide-react';
+import { ExternalLink, Maximize2, Minimize2, Tv, X } from 'lucide-react';
 import { SAMPLE_TRACKS } from '@/data/mockUiData';
 import { allowDemoMode, isSupabaseConfigured } from '@/lib/env';
 import { useOptionalAuth } from '@/context/AuthContext';
@@ -137,6 +137,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
   const [ytCacheVersion, setYtCacheVersion] = useState(0);
   const [ytDockExpanded, setYtDockExpanded] = useState(false);
+  const [ytDockClosed, setYtDockClosed] = useState(false);
   const [catalogSource, setCatalogSource] = useState<'supabase' | 'sample'>(
     shouldPreloadSample ? 'sample' : 'supabase'
   );
@@ -431,6 +432,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const startYouTubePlayback = useCallback(
     async (track: PlayerTrack, startSeconds = 0, forceReload = false) => {
+      setYtDockClosed(false);
       const videoId = getYouTubeIdFromTrack(track);
       activeProviderRef.current = 'youtube';
 
@@ -1135,7 +1137,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // ignore if YouTube player is not ready
     }
     setIsPlaying(false);
+    setIsLoading(false);
   }, [stopYouTubeTimePoll]);
+
+  const closeYouTubeDock = useCallback(() => {
+    pausePlayback();
+    setYtDockClosed(true);
+  }, [pausePlayback]);
 
   const requestAudioAnalyser = useCallback((optIn = true): AnalyserMode => {
     visualizerOptInRef.current = optIn;
@@ -1369,6 +1377,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
         cacheSessionYouTubeTracks([track]);
         setError(null);
+        if (shouldPlay) {
+          setYtDockClosed(false);
+        }
 
         const safePos = Math.max(0, targetPositionSec);
         const sameLoaded =
@@ -1557,7 +1568,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [startYouTubePlayback, stopYouTubeTimePoll]
   );
 
-  const showYouTubeDock = Boolean(currentTrack && isYouTubeTrack(currentTrack));
+  const showYouTubeDock = Boolean(currentTrack && isYouTubeTrack(currentTrack) && !ytDockClosed);
   const activeVideoId = getYouTubeIdFromTrack(currentTrack);
   const officialWatchUrl =
     currentTrack?.youtubeUrl || (activeVideoId ? getYouTubeWatchUrl(activeVideoId) : '');
@@ -1651,6 +1662,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 ) : (
                   <Maximize2 className="h-3 w-3" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={closeYouTubeDock}
+                aria-label="Close video player"
+                title="Close video"
+                className="flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--cadence-border)] bg-[var(--cadence-surface)] text-[var(--cadence-text-secondary)] hover:border-[var(--cadence-error-border)] hover:bg-[var(--cadence-error-bg)] hover:text-[var(--cadence-error)] cursor-pointer"
+              >
+                <X className="h-3 w-3" />
               </button>
             </div>
           </div>
